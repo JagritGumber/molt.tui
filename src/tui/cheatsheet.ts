@@ -1,6 +1,6 @@
 // Cheatsheet overlay — press ? from any screen to toggle
 
-import { cursor, fg, bg, style, write, getTermSize } from "./ansi.ts";
+import { cursor, fg, bg, style, write, getTermSize, fitWidth, visibleLength } from "./ansi.ts";
 
 interface Section {
   title: string;
@@ -246,8 +246,16 @@ export function drawCheatsheet(activeScreen: string) {
   cursor.to(startRow + 1, startCol + 2);
   const title = "Molt.tui Cheatsheet";
   const dismiss = "press ? to close";
-  const pad = totalWidth - 4 - title.length - dismiss.length;
-  write(`${bg.rgb(15, 15, 30)}${fg.brightCyan}${style.bold}${title}${style.reset}${bg.rgb(15, 15, 30)}${" ".repeat(Math.max(1, pad))}${fg.gray}${dismiss}${style.reset}`);
+  const headerBudget = Math.max(1, totalWidth - 4);
+  const bgFill = bg.rgb(15, 15, 30);
+  if (visibleLength(title) + 1 + visibleLength(dismiss) <= headerBudget) {
+    const pad = headerBudget - visibleLength(title) - visibleLength(dismiss);
+    write(
+      `${bgFill}${fg.brightCyan}${style.bold}${title}${style.reset}${bgFill}${" ".repeat(pad)}${fg.gray}${dismiss}${style.reset}`,
+    );
+  } else {
+    write(`${bgFill}${fg.brightCyan}${style.bold}${fitWidth(title, headerBudget)}${style.reset}`);
+  }
 
   // Draw sections in two columns
   const leftSections = sections.slice(0, Math.ceil(sections.length / 2));
@@ -257,24 +265,25 @@ export function drawCheatsheet(activeScreen: string) {
   const maxRow = startRow + height - 2;
 
   function drawColumn(secs: Section[], col: number, maxW: number) {
+    if (maxW <= 0) return;
     let r = row;
-    const keyW = Math.min(16, Math.floor(maxW * 0.4));
-    const descW = maxW - keyW;
+    const keyW = Math.max(1, Math.min(16, Math.floor(maxW * 0.4)));
+    const descW = Math.max(0, maxW - keyW);
 
     for (const sec of secs) {
       if (r >= maxRow) break;
 
       cursor.to(r, col);
-      const t = sec.title.length > maxW ? sec.title.slice(0, maxW - 1) + "…" : sec.title;
-      write(`${bg.rgb(15, 15, 30)}${fg.brightYellow}${style.bold}${t}${style.reset}`);
+      const t = fitWidth(sec.title, maxW);
+      write(`${bgFill}${fg.brightYellow}${style.bold}${t}${style.reset}`);
       r++;
 
       for (const [key, desc] of sec.keys) {
         if (r >= maxRow) break;
         cursor.to(r, col);
-        const k = key.length > keyW ? key.slice(0, keyW - 1) + "…" : key.padEnd(keyW);
-        const d = desc.length > descW ? desc.slice(0, descW - 1) + "…" : desc;
-        write(`${bg.rgb(15, 15, 30)}${fg.brightCyan}${style.bold}${k}${style.reset}${bg.rgb(15, 15, 30)}${fg.white}${d}${style.reset}`);
+        const k = fitWidth(key, keyW);
+        const d = descW > 0 ? fitWidth(desc, descW) : "";
+        write(`${bgFill}${fg.brightCyan}${style.bold}${k}${style.reset}${bgFill}${fg.white}${d}${style.reset}`);
         r++;
       }
       r++;

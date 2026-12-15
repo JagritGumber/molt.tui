@@ -1,10 +1,22 @@
 // Core TUI application - screen management, navigation, render loop
 
-import { cursor, screen } from "./ansi.ts";
+import { cursor, fg, fitWidth, getTermSize, screen, style, write } from "./ansi.ts";
 import { startInput, stopInput, type KeyEvent } from "./input.ts";
 import { drawHeader, drawStatusBar } from "./components.ts";
 import { isCheatsheetVisible, toggleCheatsheet, drawCheatsheet } from "./cheatsheet.ts";
 import { shouldToggleCheatsheet } from "./navigation.ts";
+
+export interface TermSize {
+  rows: number;
+  cols: number;
+}
+
+export const MIN_RENDER_COLS = 10;
+export const MIN_RENDER_ROWS = 4;
+
+export function isTerminalTooSmall(size: TermSize): boolean {
+  return size.cols < MIN_RENDER_COLS || size.rows < MIN_RENDER_ROWS;
+}
 
 export interface Screen {
   name: string;
@@ -12,6 +24,7 @@ export interface Screen {
   onKey: (key: KeyEvent) => void;
   onEnter?: () => void;
   onLeave?: () => void;
+  onResize?: (size: TermSize) => void;
   statusHint?: string;
   handlesTextInput?: boolean; // if true, q key goes to screen not global quit
 }
@@ -26,9 +39,14 @@ export class App {
   private statusMessage = "";
   private statusTimeout: ReturnType<typeof setTimeout> | null = null;
   private resizeListener: (() => void) | null = null;
+  private lastTermSize: TermSize = getTermSize();
 
   getActiveScreenName(): string {
     return this.activeScreen;
+  }
+
+  getLastTermSize(): TermSize {
+    return { ...this.lastTermSize };
   }
 
   hasPendingRender(): boolean {
@@ -39,8 +57,17 @@ export class App {
     return this.needsFullClear;
   }
 
-  handleResize() {
+  handleResize(nextSize?: TermSize) {
+    const resolved = nextSize
+      ? {
+          rows: Math.max(1, Math.floor(Number.isFinite(nextSize.rows) ? nextSize.rows : 24)),
+          cols: Math.max(1, Math.floor(Number.isFinite(nextSize.cols) ? nextSize.cols : 80)),
+        }
+      : getTermSize();
+    this.lastTermSize = resolved;
     this.needsFullClear = true;
+    const s = this.screens.get(this.activeScreen);
+    s?.onResize?.({ ...resolved });
     this.requestRender();
   }
 
@@ -88,9 +115,16 @@ export class App {
     this.needsRender = true;
   }
 
+  renderNow() {
+    this.render();
+  }
+
   private render() {
     if (!this.needsRender) return;
     this.needsRender = false;
+
+    const size = getTermSize();
+    this.lastTermSize = size;
 
     cursor.hide();
     if (this.needsFullClear) {
@@ -100,6 +134,17 @@ export class App {
       this.needsFullClear = false;
     }
     screen.clear();
+
+    if (isTerminalTooSmall(size)) {
+      cursor.to(1, 1);
+      write(`${fg.yellow}${fitWidth(`Resize >= ${MIN_RENDER_COLS}x${MIN_RENDER_ROWS}`, size.cols)}${style.reset}`);
+      if (size.rows >= 2) {
+        cursor.to(2, 1);
+        write(`${fg.gray}${fitWidth(`${size.cols}x${size.rows}`, size.cols)}${style.reset}`);
+      }
+      return;
+    }
+
     drawHeader();
 
     const s = this.screens.get(this.activeScreen);

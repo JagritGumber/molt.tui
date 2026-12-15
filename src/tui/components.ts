@@ -1,15 +1,35 @@
 // Reusable TUI components - boxes, lists, text inputs, spinners, status bars
 
-import { cursor, fg, bg, style, write, getTermSize, fitWidth, visibleLength, stripAnsi } from "./ansi.ts";
+import {
+  cursor,
+  fg,
+  bg,
+  style,
+  write,
+  getTermSize,
+  fitWidth,
+  visibleLength,
+  stripAnsi,
+  sliceHeadByWidth,
+  sliceTailByWidth,
+  wrapText,
+} from "./ansi.ts";
 
 // ── Box Drawing ──
 
 export function drawBox(row: number, col: number, width: number, height: number, title?: string) {
   if (width < 2 || height < 2) return;
   const inner = width - 2;
-  const safeTitle = title ? title.slice(0, Math.max(0, inner - 3)) : "";
-  const titlePart = safeTitle ? `─ ${safeTitle} ` : "";
-  const top = "┌" + titlePart + "─".repeat(Math.max(0, inner - titlePart.length)) + "┐";
+  const maxTitleWidth = Math.max(0, inner - 3);
+  let titlePart = "";
+  if (title && maxTitleWidth > 0) {
+    const safeTitle = visibleLength(title) > maxTitleWidth
+      ? fitWidth(stripAnsi(title), maxTitleWidth).trimEnd()
+      : stripAnsi(title);
+    titlePart = `─ ${safeTitle} `;
+  }
+  const titleCols = visibleLength(titlePart);
+  const top = "┌" + titlePart + "─".repeat(Math.max(0, inner - titleCols)) + "┐";
   const bottom = "└" + "─".repeat(inner) + "┘";
 
   cursor.to(row, col);
@@ -93,43 +113,49 @@ export function drawTextInput(
 ) {
   // Hard-cap width to terminal to prevent any wrapping
   const { cols } = getTermSize();
-  const maxWidth = Math.max(1, cols - col);
-  const safeWidth = Math.min(width, maxWidth);
+  const maxWidth = Math.max(1, cols - Math.max(1, col) + 1);
+  const safeWidth = Math.max(1, Math.min(width, maxWidth));
 
   cursor.to(row, col);
-  const labelText = `${label}: `;
-  const labelLen = labelText.length;
+  const labelText = `${stripAnsi(label)}: `;
+  const labelCols = visibleLength(labelText);
 
-  // If label alone exceeds width, just show truncated label
-  if (labelLen >= safeWidth) {
-    write(`${fg.gray}${labelText.slice(0, safeWidth)}${style.reset}\x1b[K`);
+  // If label alone exceeds width, show truncated label
+  if (labelCols >= safeWidth) {
+    write(`${fg.gray}${fitWidth(labelText, safeWidth)}${style.reset}\x1b[K`);
     return;
   }
 
   write(`${fg.gray}${labelText}${style.reset}`);
 
-  const inputWidth = safeWidth - labelLen;
+  const inputWidth = safeWidth - labelCols;
   // Flatten newlines and strip control chars for display
   const flat = stripAnsi(value).replace(/[\n\r\t]/g, " ").replace(/\s+/g, " ");
+  const flatCols = visibleLength(flat);
 
   let displayVal: string;
-  if (focused) {
-    // Show end of text so user sees what they're typing
-    displayVal = flat.length > inputWidth - 1 ? "…" + flat.slice(-(inputWidth - 2)) : flat;
+  if (flatCols === 0 && !focused) {
+    displayVal = "";
+  } else if (flatCols <= inputWidth) {
+    displayVal = flat;
+  } else if (inputWidth === 1) {
+    displayVal = "…";
+  } else if (focused) {
+    // Show end of text so user sees what they are typing
+    displayVal = "…" + sliceTailByWidth(flat, inputWidth - 1);
   } else {
     // Show start with ellipsis at end
-    displayVal = flat.length > inputWidth - 1 ? flat.slice(0, inputWidth - 2) + "…" : flat;
+    displayVal = sliceHeadByWidth(flat, inputWidth - 1) + "…";
   }
 
-  // Pad or truncate to exact inputWidth, then clear rest of line
-  const padded = displayVal.length >= inputWidth
-    ? displayVal.slice(0, inputWidth)
-    : displayVal + " ".repeat(inputWidth - displayVal.length);
+  const padded = fitWidth(displayVal, inputWidth);
 
   if (focused) {
     write(`${style.underline}${fg.brightWhite}${padded}${style.reset}\x1b[K`);
+  } else if (!displayVal) {
+    write(`${fg.gray}${fitWidth("(empty)", inputWidth)}${style.reset}\x1b[K`);
   } else {
-    write(`${fg.white}${padded || fg.gray + "(empty)"}${style.reset}\x1b[K`);
+    write(`${fg.white}${padded}${style.reset}\x1b[K`);
   }
 }
 
@@ -142,7 +168,8 @@ export function drawTextArea(
   height: number,
   lines: string[],
   scrollOffset: number,
-  title?: string
+  title?: string,
+  wrap = false
 ) {
   const safeWidth = Math.max(0, width);
   let safeHeight = Math.max(0, height);
@@ -150,17 +177,21 @@ export function drawTextArea(
 
   if (title) {
     cursor.to(row, col);
-    write(`${fg.gray}${title.slice(0, safeWidth)}${style.reset}`);
+    write(`${fg.gray}${fitWidth(title, safeWidth)}${style.reset}`);
     row++;
     safeHeight--;
   }
+
+  const displayLines = wrap
+    ? lines.flatMap((line) => wrapText(line, safeWidth))
+    : lines;
 
   const safeOffset = Math.max(0, scrollOffset);
   for (let i = 0; i < safeHeight; i++) {
     cursor.to(row + i, col);
     const lineIdx = safeOffset + i;
-    if (lineIdx < lines.length) {
-      write(fitWidth(lines[lineIdx]!, safeWidth));
+    if (lineIdx < displayLines.length) {
+      write(fitWidth(displayLines[lineIdx]!, safeWidth));
     } else {
       write(" ".repeat(safeWidth));
     }
@@ -188,11 +219,18 @@ export function drawSpinner(row: number, col: number, message: string) {
 export function drawStatusBar(text: string, rightText?: string) {
   const { rows, cols } = getTermSize();
   cursor.to(rows, 1);
+  const bgStyle = bg.rgb(30, 30, 50);
   const left = ` ${text}`;
   const right = rightText ? `${rightText} ` : "";
-  const padding = Math.max(0, cols - visibleLength(left) - visibleLength(right));
+  const rightWidth = visibleLength(right);
 
-  write(`${bg.rgb(30, 30, 50)}${fg.brightWhite}${left}${" ".repeat(padding)}${fg.gray}${right}${style.reset}`);
+  if (rightWidth > 0 && rightWidth + 2 < cols) {
+    const leftBudget = cols - rightWidth;
+    const fittedLeft = fitWidth(left, leftBudget);
+    write(`${bgStyle}${fg.brightWhite}${fittedLeft}${bgStyle}${fg.gray}${right}${style.reset}`);
+  } else {
+    write(`${bgStyle}${fg.brightWhite}${fitWidth(left, cols)}${style.reset}`);
+  }
 }
 
 // ── Header ──
@@ -200,13 +238,21 @@ export function drawStatusBar(text: string, rightText?: string) {
 export function drawHeader() {
   const { cols } = getTermSize();
   cursor.to(1, 1);
+  const bgStyle = bg.rgb(20, 20, 40);
   const title = " ⚡ Molt.tui ";
   const subtitle = "agent management for moltbook";
-  const padding = Math.max(0, cols - title.length - subtitle.length - 1);
+  const titleWidth = visibleLength(title);
 
+  if (cols <= titleWidth) {
+    write(`${bgStyle}${fg.brightCyan}${style.bold}${fitWidth(title, cols)}${style.reset}`);
+    return;
+  }
+
+  const remaining = cols - titleWidth;
+  const subFitted = fitWidth(` ${subtitle}`, remaining);
   write(
-    `${bg.rgb(20, 20, 40)}${fg.brightCyan}${style.bold}${title}${style.reset}` +
-    `${bg.rgb(20, 20, 40)}${fg.gray} ${subtitle}${" ".repeat(padding)}${style.reset}`
+    `${bgStyle}${fg.brightCyan}${style.bold}${title}${style.reset}` +
+    `${bgStyle}${fg.gray}${subFitted}${style.reset}`
   );
 }
 
@@ -214,18 +260,27 @@ export function drawHeader() {
 
 export function drawDialog(title: string, message: string, options: string[]) {
   const { rows, cols } = getTermSize();
-  const width = Math.min(60, Math.max(12, cols - 4));
-  const height = Math.min(7, Math.max(5, rows - 2));
-  const startRow = Math.max(1, Math.floor((rows - height) / 2));
-  const startCol = Math.max(1, Math.floor((cols - width) / 2));
+  if (cols < 4 || rows < 3) return;
+
+  const width = Math.min(60, Math.max(4, cols - 2), cols);
+  const height = Math.min(7, Math.max(3, rows - 2), rows);
+  const startRow = Math.max(1, Math.floor((rows - height) / 2) + 1);
+  const startCol = Math.max(1, Math.floor((cols - width) / 2) + 1);
+  const innerWidth = Math.max(1, width - 4);
 
   drawBox(startRow, startCol, width, height, title);
 
-  cursor.to(startRow + 2, startCol + 2);
-  write(fitWidth(`${fg.white}${message}`, Math.max(1, width - 4)));
+  if (height >= 4) {
+    const msgRow = startRow + Math.min(2, height - 2);
+    cursor.to(msgRow, startCol + 2);
+    write(fitWidth(`${fg.white}${message}`, innerWidth));
+  }
 
-  cursor.to(startRow + 4, startCol + 2);
-  write(options.map((o) => `${fg.brightCyan}[${o}]${style.reset}`).join("  "));
+  if (height >= 6) {
+    const optText = options.map((o) => `${fg.brightCyan}[${o}]${style.reset}`).join("  ");
+    cursor.to(startRow + height - 2, startCol + 2);
+    write(fitWidth(optText, innerWidth));
+  }
 }
 
 // ── Horizontal Rule ──
