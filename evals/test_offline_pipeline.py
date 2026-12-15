@@ -10,6 +10,7 @@ from pathlib import Path
 
 from agents.core import config as core_config
 from agents.core import drafts as core_drafts
+from agents.core import profile as core_profile
 from agents.core import signals as core_signals
 from agents.core import trends as core_trends
 
@@ -42,6 +43,14 @@ class TestConfigPersistence:
         # No leftover .tmp files
         leftovers = [p for p in target.parent.iterdir() if p.suffix == ".tmp"]
         assert leftovers == []
+
+    def test_load_profile_initializes_default_in_isolated_home(self, isolated_moltui_home: Path):
+        profile = core_profile.load_profile()
+        assert profile["identity"]["who"]
+        assert (isolated_moltui_home / "x-profile.json").exists()
+        # Mutating returned profile must not corrupt module default
+        profile["operator_notes"].append({"note": "temp", "added_at": 1})
+        assert core_profile.DEFAULT_PROFILE["operator_notes"] == []
 
 
 class TestSignalParsingOffline:
@@ -152,7 +161,7 @@ class TestTrendClusteringOffline:
 
 
 class TestDraftPipelineOffline:
-    def test_generate_retries_short_response_and_sanitizes_output(self):
+    def test_generate_retries_short_response_and_sanitizes_output(self, isolated_moltui_home: Path):
         llm = _FakeLLM(
             text_responses=[
                 "short",
@@ -165,6 +174,7 @@ class TestDraftPipelineOffline:
         assert draft is not None
         assert draft["text"] == "rust cold starts dropped 40% in v1.85"
         assert "quality" in draft
+        assert (isolated_moltui_home / "x-profile.json").exists()
 
     def test_critique_falls_back_cleanly_on_malformed_or_partial_llm_scores(self):
         drafts_in = [
