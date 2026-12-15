@@ -14,9 +14,42 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence, Union
 
 from agents.core.config import HOME
+from agents.core.redaction import (
+    DEFAULT_REDACTION_PLACEHOLDER,
+    RedactionConfig,
+    SessionEventMiddleware,
+    apply_session_middleware,
+    create_redaction_middleware,
+    is_sensitive_key,
+    redact_session_event,
+    redact_string,
+    redact_value,
+)
+
+__all__ = [
+    "DEFAULT_REDACTION_PLACEHOLDER",
+    "RedactionConfig",
+    "SessionEventMiddleware",
+    "SessionRecorder",
+    "VALID_EVENT_KINDS",
+    "apply_session_middleware",
+    "canonical_json_dumps",
+    "create_redaction_middleware",
+    "export_session_jsonl",
+    "export_session_markdown",
+    "get_sessions_dir",
+    "is_sensitive_key",
+    "is_valid_session_id",
+    "list_sessions",
+    "load_session_transcript",
+    "parse_session_jsonl",
+    "redact_session_event",
+    "redact_string",
+    "redact_value",
+]
 
 VALID_EVENT_KINDS = frozenset(
     {
@@ -100,11 +133,27 @@ def _escape_md_cell(text: str) -> str:
     return text.replace("\r\n", " ").replace("\n", " ").replace("|", "\\|").strip()
 
 
-def export_session_jsonl(events: list[dict[str, Any]]) -> str:
+def _resolve_redaction_config(
+    redact: Union[bool, RedactionConfig, None],
+) -> Optional[RedactionConfig]:
+    if redact is False:
+        return None
+    if isinstance(redact, RedactionConfig):
+        return redact
+    return RedactionConfig()
+
+
+def export_session_jsonl(
+    events: list[dict[str, Any]],
+    *,
+    redact: Union[bool, RedactionConfig] = True,
+) -> str:
     if not events:
         return ""
+    redaction_cfg = _resolve_redaction_config(redact)
     lines = []
-    for ev in events:
+    for raw_ev in events:
+        ev = redact_session_event(raw_ev, redaction_cfg) if redaction_cfg is not None else raw_ev
         payload = ev.get("payload")
         clean_payload = payload if isinstance(payload, dict) else {}
         lines.append(
@@ -128,31 +177,41 @@ def export_session_markdown(
     *,
     title: Optional[str] = None,
     include_payload: bool = True,
+    redact: Union[bool, RedactionConfig] = True,
 ) -> str:
-    session_id = events[0]["sessionId"] if events else "empty-session"
-    heading = (
+    redaction_cfg = _resolve_redaction_config(redact)
+    safe_events = (
+        [redact_session_event(ev, redaction_cfg) for ev in events]
+        if redaction_cfg is not None
+        else list(events)
+    )
+    session_id = safe_events[0]["sessionId"] if safe_events else "empty-session"
+    raw_heading = (
         title.strip()
         if isinstance(title, str) and title.strip()
         else f"Session Transcript: {session_id}"
     )
+    heading = (
+        redact_string(raw_heading, redaction_cfg) if redaction_cfg is not None else raw_heading
+    )
     lines = [f"# {heading}", ""]
 
-    if not events:
+    if not safe_events:
         lines.append("No events recorded.")
         lines.append("")
         return "\n".join(lines)
 
     kind_counts: dict[str, int] = {}
     actor_counts: dict[str, int] = {}
-    for ev in events:
+    for ev in safe_events:
         kind = str(ev["kind"])
         actor = str(ev["actor"])
         kind_counts[kind] = kind_counts.get(kind, 0) + 1
         actor_counts[actor] = actor_counts.get(actor, 0) + 1
 
     lines.append(f"- Session ID: `{session_id}`")
-    lines.append(f"- Events: {len(events)}")
-    lines.append(f"- Time Range: `{events[0]['ts']}` to `{events[-1]['ts']}`")
+    lines.append(f"- Events: {len(safe_events)}")
+    lines.append(f"- Time Range: `{safe_events[0]['ts']}` to `{safe_events[-1]['ts']}`")
     lines.append(
         "- Kinds: " + ", ".join(f"{k}: {kind_counts[k]}" for k in sorted(kind_counts.keys()))
     )
@@ -165,7 +224,7 @@ def export_session_markdown(
     lines.append("| Seq | Timestamp | Kind | Actor | Summary |")
     lines.append("| --- | --- | --- | --- | --- |")
 
-    for ev in events:
+    for ev in safe_events:
         lines.append(
             f"| {ev['seq']} | `{_escape_md_cell(str(ev['ts']))}` | "
             f"`{_escape_md_cell(str(ev['kind']))}` | `{_escape_md_cell(str(ev['actor']))}` | "
@@ -173,7 +232,9 @@ def export_session_markdown(
         )
 
     if include_payload:
-        detailed = [ev for ev in events if isinstance(ev.get("payload"), dict) and ev["payload"]]
+        detailed = [
+            ev for ev in safe_events if isinstance(ev.get("payload"), dict) and ev["payload"]
+        ]
         if detailed:
             lines.append("")
             lines.append("## Event Payloads")
@@ -280,6 +341,8 @@ class SessionRecorder:
         max_events: int = 5000,
         metadata: Optional[dict[str, Any]] = None,
         base_dir: Optional[Path] = None,
+        redact: Union[bool, RedactionConfig] = True,
+        middlewares: Optional[Sequence[SessionEventMiddleware]] = None,
     ):
         self._clock = clock or (lambda: time.time() * 1000.0)
         if session_id is not None and session_id.strip():
@@ -293,6 +356,14 @@ class SessionRecorder:
 
         self._max_events = max_events if isinstance(max_events, int) and max_events > 0 else 5000
         self._base_dir = Path(base_dir) if base_dir is not None else None
+        self._redact = redact
+        redaction_cfg = _resolve_redaction_config(redact)
+        self._middlewares: list[SessionEventMiddleware] = []
+        if redaction_cfg is not None:
+            self._middlewares.append(create_redaction_middleware(redaction_cfg))
+        if middlewares:
+            self._middlewares.extend(middlewares)
+
         self._seq = 0
         self._events: list[dict[str, Any]] = []
 
@@ -310,7 +381,7 @@ class SessionRecorder:
             raise ValueError(f"Unknown session event kind: {kind}")
         clean_actor = actor.strip() if isinstance(actor, str) and actor.strip() else "system"
         self._seq += 1
-        event = {
+        raw_event = {
             "seq": self._seq,
             "ts": _format_iso_ms(self._clock()),
             "sessionId": self.session_id,
@@ -319,10 +390,16 @@ class SessionRecorder:
             "summary": summary.strip(),
             "payload": _sanitize_json_value(payload) if isinstance(payload, dict) else {},
         }
-        self._events.append(event)
+        processed = apply_session_middleware(raw_event, self._middlewares)
+        processed["payload"] = (
+            _sanitize_json_value(processed.get("payload"))
+            if isinstance(processed.get("payload"), dict)
+            else {}
+        )
+        self._events.append(processed)
         if len(self._events) > self._max_events:
             self._events = self._events[-self._max_events :]
-        return json.loads(json.dumps(event))
+        return json.loads(json.dumps(processed))
 
     def get_events(
         self,
@@ -345,24 +422,50 @@ class SessionRecorder:
     def count(self) -> int:
         return len(self._events)
 
-    def to_jsonl(self) -> str:
-        return export_session_jsonl(self._events)
+    def to_jsonl(self, *, redact: Optional[Union[bool, RedactionConfig]] = None) -> str:
+        effective = self._redact if redact is None else redact
+        return export_session_jsonl(self._events, redact=effective)
 
-    def to_markdown(self, *, title: Optional[str] = None, include_payload: bool = True) -> str:
-        return export_session_markdown(self._events, title=title, include_payload=include_payload)
+    def to_markdown(
+        self,
+        *,
+        title: Optional[str] = None,
+        include_payload: bool = True,
+        redact: Optional[Union[bool, RedactionConfig]] = None,
+    ) -> str:
+        effective = self._redact if redact is None else redact
+        return export_session_markdown(
+            self._events,
+            title=title,
+            include_payload=include_payload,
+            redact=effective,
+        )
 
-    def save_jsonl(self, path: Optional[Path] = None) -> Path:
+    def save_jsonl(
+        self,
+        path: Optional[Path] = None,
+        *,
+        redact: Optional[Union[bool, RedactionConfig]] = None,
+    ) -> Path:
         target = (
             Path(path)
             if path is not None
             else get_sessions_dir(self._base_dir) / f"{self.session_id}.jsonl"
         )
-        _atomic_write_text(target, self.to_jsonl())
+        _atomic_write_text(target, self.to_jsonl(redact=redact))
         return target
 
     def export_markdown(
-        self, path: Path, *, title: Optional[str] = None, include_payload: bool = True
+        self,
+        path: Path,
+        *,
+        title: Optional[str] = None,
+        include_payload: bool = True,
+        redact: Optional[Union[bool, RedactionConfig]] = None,
     ) -> Path:
         target = Path(path)
-        _atomic_write_text(target, self.to_markdown(title=title, include_payload=include_payload))
+        _atomic_write_text(
+            target,
+            self.to_markdown(title=title, include_payload=include_payload, redact=redact),
+        )
         return target
