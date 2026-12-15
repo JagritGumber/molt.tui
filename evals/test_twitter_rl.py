@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,12 +11,16 @@ import pytest
 
 from agents.core.twitter_rl import (
     TwitterRLEngine,
+    build_arm_stats_from_samples,
     clamp_zscore,
     compute_raw_reward,
+    compute_ucb1_score,
     normalize_rolling_rewards,
     recency_decay_weight,
     rolling_window_stats,
     score_patterns_with_recency,
+    select_arm_epsilon_greedy,
+    select_arm_ucb1,
 )
 
 
@@ -210,3 +215,138 @@ class TestTwitterRLEngineIntegration:
             p["name"]: p["avgEngagement"] for p in engine.playbook_store.load_playbook()["patterns"]
         }
         assert restored == initial_weights
+
+
+class TestSeededBanditArmSelection:
+    def test_ucb1_explores_unpulled_arms_first_and_balances_exploration_bonus(self):
+        assert math.isinf(compute_ucb1_score(0.0, pulls=0, total_pulls=10))
+        assert compute_ucb1_score(0.5, pulls=4, total_pulls=16, exploration_c=1.0) == pytest.approx(
+            0.5 + math.sqrt(math.log(16) / 4.0)
+        )
+
+        # Unpulled arm always wins over pulled arms
+        arms_with_unpulled = {
+            "bold-claim": {"pulls": 10, "mean_reward": 0.9},
+            "hot-take": {"pulls": 0, "mean_reward": 0.0},
+            "build-in-public": {"pulls": 8, "mean_reward": 0.7},
+        }
+        pick = select_arm_ucb1(arms_with_unpulled, seed=42)
+        assert pick["arm"] == "hot-take"
+        assert pick["mode"] == "explore_unpulled"
+        assert math.isinf(pick["score"])
+
+        # Low-pull arm gets exploration boost when exploration_c is high, loses when c=0
+        arms_pulled = {
+            "steady-winner": {"pulls": 50, "mean_reward": 0.65},
+            "underexplored": {"pulls": 1, "mean_reward": 0.40},
+        }
+        explore_pick = select_arm_ucb1(arms_pulled, exploration_c=1.5, seed=7)
+        greedy_pick = select_arm_ucb1(arms_pulled, exploration_c=0.0, seed=7)
+        assert explore_pick["arm"] == "underexplored"
+        assert greedy_pick["arm"] == "steady-winner"
+
+        # Seeded tie-breaking is deterministic and order-invariant
+        tied_a = [
+            {"arm": "z-arm", "pulls": 5, "mean_reward": 0.5},
+            {"arm": "a-arm", "pulls": 5, "mean_reward": 0.5},
+            {"arm": "m-arm", "pulls": 5, "mean_reward": 0.5},
+        ]
+        tied_b = list(reversed(tied_a))
+        assert select_arm_ucb1(tied_a, seed=123)["arm"] == select_arm_ucb1(tied_b, seed=123)["arm"]
+        assert select_arm_ucb1(tied_a, tie_break="lexicographic")["arm"] == "a-arm"
+
+        with pytest.raises(ValueError):
+            select_arm_ucb1({})
+
+    def test_epsilon_greedy_is_seeded_deterministic_and_isolated_from_global_rng(self):
+        arms = {
+            "arm-a": {"pulls": 10, "mean_reward": 0.2},
+            "arm-b": {"pulls": 10, "mean_reward": 0.85},
+            "arm-c": {"pulls": 10, "mean_reward": 0.4},
+        }
+
+        # Pure greedy (epsilon=0) always exploits arm-b
+        for s in range(10):
+            res = select_arm_epsilon_greedy(arms, epsilon=0.0, seed=s)
+            assert res["arm"] == "arm-b"
+            assert res["mode"] == "exploit"
+
+        # Pure exploration (epsilon=1) explores with seeded reproducibility
+        rng_a = random.Random(99)
+        rng_b = random.Random(99)
+        seq_a = [select_arm_epsilon_greedy(arms, epsilon=1.0, rng=rng_a)["arm"] for _ in range(15)]
+        seq_b = [select_arm_epsilon_greedy(arms, epsilon=1.0, rng=rng_b)["arm"] for _ in range(15)]
+        assert seq_a == seq_b
+        assert len(set(seq_a)) == 3
+
+        # Global random state is untouched
+        random.seed(2026)
+        state_before = random.getstate()
+        select_arm_epsilon_greedy(arms, epsilon=0.5, seed=77)
+        select_arm_ucb1(arms, seed=77)
+        assert random.getstate() == state_before
+
+        # Unpulled warmup can be toggled
+        with_unpulled = {
+            "arm-a": {"pulls": 5, "mean_reward": 0.9},
+            "arm-new": {"pulls": 0, "mean_reward": 0.0},
+        }
+        assert (
+            select_arm_epsilon_greedy(
+                with_unpulled, epsilon=0.0, seed=1, explore_unpulled_first=True
+            )["arm"]
+            == "arm-new"
+        )
+        assert (
+            select_arm_epsilon_greedy(
+                with_unpulled, epsilon=0.0, seed=1, explore_unpulled_first=False
+            )["arm"]
+            == "arm-a"
+        )
+
+    def test_engine_select_pattern_arm_integrates_playbook_and_recency_scores(self, tmp_path: Path):
+        base_dt = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        now_sec = base_dt.timestamp()
+        hour_ms = 3600 * 1000
+
+        engine = TwitterRLEngine(state_dir=tmp_path, clock=lambda: base_dt)
+        pb = engine.playbook_store.load_playbook()
+        pattern_names = [p["name"] for p in pb["patterns"]]
+        assert len(pattern_names) >= 2
+
+        # Record metrics for every pattern except the last one
+        for idx, name in enumerate(pattern_names[:-1]):
+            tid = f"tw-{idx}"
+            engine.track_tweet(
+                tid, name, f"post {idx}", posted_at_ms=int(now_sec * 1000) - (idx + 1) * hour_ms
+            )
+            engine.record_metrics(tid, likes=10 * (idx + 1), retweets=idx, replies=idx)
+
+        # UCB1 must choose the single unpulled pattern
+        unpulled_name = pattern_names[-1]
+        pick_ucb = engine.select_pattern_arm(strategy="ucb1", seed=42, now_ts=now_sec)
+        assert pick_ucb["arm"] == unpulled_name
+        assert pick_ucb["mode"] == "explore_unpulled"
+
+        # Now measure the final pattern with a massive score and verify epsilon=0 exploits it
+        engine.track_tweet(
+            "tw-final",
+            unpulled_name,
+            "breakout post",
+            posted_at_ms=int(now_sec * 1000) - 30 * 60 * 1000,
+        )
+        engine.record_metrics("tw-final", likes=250, retweets=60, replies=40)
+
+        arm_stats = build_arm_stats_from_samples(
+            engine.load_tracked(), pattern_names, now_ts=now_sec
+        )
+        assert all(arm_stats[name]["pulls"] >= 1 for name in pattern_names)
+
+        pick_greedy = engine.select_pattern_arm(
+            strategy="epsilon_greedy", epsilon=0.0, seed=42, now_ts=now_sec
+        )
+        assert pick_greedy["arm"] == unpulled_name
+        assert pick_greedy["mode"] == "exploit"
+
+        with pytest.raises(ValueError):
+            engine.select_pattern_arm(strategy="unknown")

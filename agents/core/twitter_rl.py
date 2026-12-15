@@ -7,10 +7,11 @@ adapt smoothly without being destabilized by single viral outliers or stale post
 from __future__ import annotations
 
 import math
+import random
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 from agents.core.config import HOME, load_json, save_json
 from agents.core.playbook_store import PlaybookStore
@@ -19,6 +20,8 @@ DEFAULT_WINDOW_SIZE = 20
 DEFAULT_MAX_Z = 3.0
 DEFAULT_HALF_LIFE_HOURS = 72.0
 DEFAULT_MIN_RECENCY_WEIGHT = 0.05
+DEFAULT_UCB1_EXPLORATION_C = math.sqrt(2.0)
+DEFAULT_EPSILON = 0.15
 MAX_TRACKED_TWEETS = 100
 
 
@@ -312,6 +315,256 @@ def score_patterns_with_recency(
     return summary
 
 
+def _resolve_rng(seed: Optional[int] = 0, rng: Optional[random.Random] = None) -> random.Random:
+    if rng is not None:
+        return rng
+    return random.Random(0 if seed is None else seed)
+
+
+def _normalize_arm_entries(
+    arm_stats: Union[Mapping[str, Mapping[str, Any]], Sequence[Mapping[str, Any]]],
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    if isinstance(arm_stats, Mapping):
+        for arm_name, raw in arm_stats.items():
+            if not isinstance(arm_name, str) or not arm_name.strip():
+                continue
+            data = raw if isinstance(raw, Mapping) else {}
+            pulls_raw = data.get("pulls", data.get("sample_count", 0))
+            pulls = (
+                max(0, int(pulls_raw))
+                if not isinstance(pulls_raw, bool)
+                and isinstance(pulls_raw, (int, float))
+                and math.isfinite(pulls_raw)
+                else 0
+            )
+            if "mean_reward" in data:
+                mean_reward = _safe_finite(data["mean_reward"], 0.0)
+            elif "weighted_normalized" in data:
+                mean_reward = _safe_finite(data["weighted_normalized"], 0.0)
+            elif "raw_mean" in data:
+                mean_reward = _safe_finite(data["raw_mean"], 0.0)
+            elif "reward_sum" in data and pulls > 0:
+                mean_reward = _safe_finite(data["reward_sum"], 0.0) / pulls
+            else:
+                mean_reward = 0.0
+            entries.append(
+                {
+                    "arm": arm_name.strip(),
+                    "pulls": pulls,
+                    "mean_reward": mean_reward,
+                }
+            )
+    else:
+        seen: dict[str, dict[str, Any]] = {}
+        for item in arm_stats:
+            if not isinstance(item, Mapping):
+                continue
+            arm_name = item.get("arm", item.get("name"))
+            if not isinstance(arm_name, str) or not arm_name.strip():
+                continue
+            pulls_raw = item.get("pulls", item.get("sample_count", 0))
+            pulls = (
+                max(0, int(pulls_raw))
+                if not isinstance(pulls_raw, bool)
+                and isinstance(pulls_raw, (int, float))
+                and math.isfinite(pulls_raw)
+                else 0
+            )
+            if "mean_reward" in item:
+                mean_reward = _safe_finite(item["mean_reward"], 0.0)
+            elif "weighted_normalized" in item:
+                mean_reward = _safe_finite(item["weighted_normalized"], 0.0)
+            elif "raw_mean" in item:
+                mean_reward = _safe_finite(item["raw_mean"], 0.0)
+            elif "reward_sum" in item and pulls > 0:
+                mean_reward = _safe_finite(item["reward_sum"], 0.0) / pulls
+            else:
+                mean_reward = 0.0
+            clean_name = arm_name.strip()
+            seen[clean_name] = {
+                "arm": clean_name,
+                "pulls": pulls,
+                "mean_reward": mean_reward,
+            }
+        entries = list(seen.values())
+
+    entries.sort(key=lambda item: item["arm"])
+    if not entries:
+        raise ValueError("arm_stats must contain at least one valid arm")
+    return entries
+
+
+def compute_ucb1_score(
+    mean_reward: Any,
+    pulls: Any,
+    total_pulls: Any,
+    *,
+    exploration_c: float = DEFAULT_UCB1_EXPLORATION_C,
+) -> float:
+    """Compute UCB1 upper confidence bound score; returns +inf for unpulled arms."""
+    safe_pulls = (
+        max(0, int(pulls))
+        if not isinstance(pulls, bool) and isinstance(pulls, (int, float)) and math.isfinite(pulls)
+        else 0
+    )
+    if safe_pulls <= 0:
+        return math.inf
+
+    safe_mean = _safe_finite(mean_reward, 0.0)
+    safe_total = (
+        max(1, int(total_pulls))
+        if not isinstance(total_pulls, bool)
+        and isinstance(total_pulls, (int, float))
+        and math.isfinite(total_pulls)
+        else safe_pulls
+    )
+    effective_total = max(safe_total, safe_pulls, 1)
+    c = max(0.0, _safe_finite(exploration_c, DEFAULT_UCB1_EXPLORATION_C))
+    bonus = c * math.sqrt(math.log(effective_total) / safe_pulls)
+    return safe_mean + bonus
+
+
+def select_arm_ucb1(
+    arm_stats: Union[Mapping[str, Mapping[str, Any]], Sequence[Mapping[str, Any]]],
+    *,
+    exploration_c: float = DEFAULT_UCB1_EXPLORATION_C,
+    seed: Optional[int] = 0,
+    rng: Optional[random.Random] = None,
+    tie_break: str = "seeded",
+) -> dict[str, Any]:
+    """Deterministically select an arm using UCB1 with seeded or lexicographic tie-breaking."""
+    entries = _normalize_arm_entries(arm_stats)
+    total_pulls = sum(item["pulls"] for item in entries)
+    c = max(0.0, _safe_finite(exploration_c, DEFAULT_UCB1_EXPLORATION_C))
+    local_rng = _resolve_rng(seed=seed, rng=rng)
+
+    scored: list[tuple[dict[str, Any], float]] = []
+    scores_map: dict[str, float] = {}
+    for item in entries:
+        score = compute_ucb1_score(
+            item["mean_reward"],
+            item["pulls"],
+            max(total_pulls, 1),
+            exploration_c=c,
+        )
+        scored.append((item, score))
+        scores_map[item["arm"]] = score if math.isinf(score) else round(score, 6)
+
+    max_score = max(score for _, score in scored)
+    if math.isinf(max_score):
+        tied = [item for item, score in scored if math.isinf(score)]
+    else:
+        tied = [item for item, score in scored if abs(score - max_score) <= 1e-12]
+
+    if tie_break == "lexicographic" or len(tied) == 1:
+        chosen = tied[0]
+    else:
+        chosen = local_rng.choice(tied)
+
+    chosen_score = scores_map[chosen["arm"]]
+    return {
+        "arm": chosen["arm"],
+        "strategy": "ucb1",
+        "mode": "explore_unpulled" if chosen["pulls"] == 0 else "ucb1",
+        "score": chosen_score,
+        "mean_reward": round(chosen["mean_reward"], 6),
+        "pulls": chosen["pulls"],
+        "total_pulls": total_pulls,
+        "exploration_c": round(c, 6),
+        "scores": scores_map,
+    }
+
+
+def select_arm_epsilon_greedy(
+    arm_stats: Union[Mapping[str, Mapping[str, Any]], Sequence[Mapping[str, Any]]],
+    *,
+    epsilon: float = DEFAULT_EPSILON,
+    seed: Optional[int] = 0,
+    rng: Optional[random.Random] = None,
+    explore_unpulled_first: bool = True,
+) -> dict[str, Any]:
+    """Deterministically select an arm using seeded epsilon-greedy exploration/exploitation."""
+    entries = _normalize_arm_entries(arm_stats)
+    total_pulls = sum(item["pulls"] for item in entries)
+    eps = max(0.0, min(1.0, _safe_finite(epsilon, DEFAULT_EPSILON)))
+    local_rng = _resolve_rng(seed=seed, rng=rng)
+
+    unpulled = [item for item in entries if item["pulls"] == 0]
+    if explore_unpulled_first and unpulled:
+        chosen = local_rng.choice(unpulled)
+        return {
+            "arm": chosen["arm"],
+            "strategy": "epsilon_greedy",
+            "mode": "explore_unpulled",
+            "epsilon": round(eps, 6),
+            "roll": None,
+            "mean_reward": round(chosen["mean_reward"], 6),
+            "pulls": chosen["pulls"],
+            "total_pulls": total_pulls,
+        }
+
+    roll = local_rng.random()
+    if roll < eps:
+        chosen = local_rng.choice(entries)
+        mode = "explore"
+    else:
+        max_mean = max(item["mean_reward"] for item in entries)
+        best_arms = [item for item in entries if abs(item["mean_reward"] - max_mean) <= 1e-12]
+        chosen = local_rng.choice(best_arms)
+        mode = "exploit"
+
+    return {
+        "arm": chosen["arm"],
+        "strategy": "epsilon_greedy",
+        "mode": mode,
+        "epsilon": round(eps, 6),
+        "roll": round(roll, 6),
+        "mean_reward": round(chosen["mean_reward"], 6),
+        "pulls": chosen["pulls"],
+        "total_pulls": total_pulls,
+    }
+
+
+def build_arm_stats_from_samples(
+    samples: Sequence[dict[str, Any]],
+    candidate_arms: Sequence[str],
+    *,
+    now_ts: float,
+    window_size: int = DEFAULT_WINDOW_SIZE,
+    max_z: float = DEFAULT_MAX_Z,
+    half_life_hours: float = DEFAULT_HALF_LIFE_HOURS,
+    min_weight: float = DEFAULT_MIN_RECENCY_WEIGHT,
+    min_samples: int = 2,
+) -> dict[str, dict[str, Any]]:
+    """Build bandit arm stats for candidate patterns using recency-weighted normalized rewards."""
+    scored = score_patterns_with_recency(
+        samples,
+        now_ts=now_ts,
+        window_size=window_size,
+        max_z=max_z,
+        half_life_hours=half_life_hours,
+        min_weight=min_weight,
+        min_samples=min_samples,
+    )
+    arms: dict[str, dict[str, Any]] = {}
+    for arm in sorted({a.strip() for a in candidate_arms if isinstance(a, str) and a.strip()}):
+        metric = scored.get(arm)
+        if metric:
+            arms[arm] = {
+                "pulls": int(metric["sample_count"]),
+                "mean_reward": float(metric["weighted_normalized"]),
+                "raw_mean": float(metric["raw_mean"]),
+            }
+        else:
+            arms[arm] = {
+                "pulls": 0,
+                "mean_reward": 0.0,
+                "raw_mean": 0.0,
+            }
+    return arms
+
+
 class TwitterRLEngine:
     """Persistent Python twitter-rl engine with normalized recency-weighted weight updates."""
 
@@ -508,3 +761,48 @@ class TwitterRLEngine:
                 result["snapshot_version"] = snap["version"]
             self.playbook_store.save_playbook(playbook)
         return result
+
+    def select_pattern_arm(
+        self,
+        *,
+        strategy: str = "ucb1",
+        seed: Optional[int] = 0,
+        rng: Optional[random.Random] = None,
+        epsilon: float = DEFAULT_EPSILON,
+        exploration_c: float = DEFAULT_UCB1_EXPLORATION_C,
+        now_ts: Optional[float] = None,
+        explore_unpulled_first: bool = True,
+    ) -> dict[str, Any]:
+        """Select the next tweet pattern arm using UCB1 or epsilon-greedy over playbook patterns."""
+        playbook = self.playbook_store.load_playbook()
+        candidate_arms = [
+            str(p["name"]).strip()
+            for p in playbook.get("patterns", [])
+            if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"].strip()
+        ]
+        effective_now = now_ts if now_ts is not None else (self._now_ms() / 1000.0)
+        arm_stats = build_arm_stats_from_samples(
+            self.load_tracked(),
+            candidate_arms,
+            now_ts=effective_now,
+            window_size=self.window_size,
+            max_z=self.max_z,
+            half_life_hours=self.half_life_hours,
+            min_weight=self.min_weight,
+        )
+        if strategy == "ucb1":
+            return select_arm_ucb1(
+                arm_stats,
+                exploration_c=exploration_c,
+                seed=seed,
+                rng=rng,
+            )
+        if strategy == "epsilon_greedy":
+            return select_arm_epsilon_greedy(
+                arm_stats,
+                epsilon=epsilon,
+                seed=seed,
+                rng=rng,
+                explore_unpulled_first=explore_unpulled_first,
+            )
+        raise ValueError(f"Unsupported arm-selection strategy: {strategy}")
