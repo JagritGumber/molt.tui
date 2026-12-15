@@ -9,9 +9,8 @@ Uses Playwright headless to:
 No screen recording needed. Works fully headless on WSL2.
 """
 
-import asyncio
-import subprocess
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -48,7 +47,6 @@ async def record_page(
         shutil.rmtree(frames_dir)
     frames_dir.mkdir()
 
-    frame_interval = 1.0 / fps
     total_frames = int(duration * fps)
 
     async with async_playwright() as p:

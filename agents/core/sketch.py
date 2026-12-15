@@ -160,7 +160,6 @@ def diagram_compare(left: str, right: str, left_items: list[str], right_items: l
     if title:
         _center_text(draw, 0, 16, width, title, _bold(18))
 
-    col_w = 250
     left_x, right_x = 40, 330
     header_y = 60
 

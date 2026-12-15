@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+
 from x_browser import launch_browser
 
 JS = r'''

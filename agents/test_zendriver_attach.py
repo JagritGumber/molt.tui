@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 import asyncio
 import json
-import urllib.request
 import subprocess
-import sys
+import urllib.request
 
 import zendriver as zd
+
 
 async def main():
     candidate_urls = ["http://localhost:9222/json/version"]

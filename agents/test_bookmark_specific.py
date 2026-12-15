@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import asyncio
 import sys
+
 from x_browser import launch_browser, send_page_shortcut
 
 TWEET_URL = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'https://x.com/jerryjliu0/status/2037235302990053628'

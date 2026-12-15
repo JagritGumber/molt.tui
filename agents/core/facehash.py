@@ -5,7 +5,6 @@ Port of facehash npm package logic to Pillow.
 Generates a unique minimalist face from any username.
 """
 
-import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -137,7 +136,6 @@ def generate_facehash(
 
     bbox = font.getbbox(initial)
     tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
     text_x = face_cx - tw // 2
     text_y = face_cy + size // 12
     draw.text((text_x, text_y), initial, fill=color, font=font)

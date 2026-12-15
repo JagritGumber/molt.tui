@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import asyncio
-import sys
 
 from x_browser import launch_browser
 

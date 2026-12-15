@@ -148,7 +148,9 @@ async def llm_decide(tweet_text: str, author: str, learnings: list[str]) -> dict
     key, model = zai
     learnings_block = ""
     if learnings:
-        learnings_block = "\n\nLEARNED FROM PAST SESSIONS:\n" + "\n".join(f"- {l}" for l in learnings[-10:])
+        learnings_block = "\n\nLEARNED FROM PAST SESSIONS:\n" + "\n".join(
+            f"- {item}" for item in learnings[-10:]
+        )
 
     prompt = f"""You are a Twitter engagement strategist for @wyvernotwts, a developer who works on AI systems, Rust tools, typed SQL workflows, low-level software, and gamedev.
 
@@ -222,7 +224,7 @@ SESSION LOG:
 {log_summary}
 
 EXISTING LEARNINGS:
-{chr(10).join(f'- {l}' for l in learnings[-10:]) if learnings else '(none yet)'}
+{chr(10).join(f'- {item}' for item in learnings[-10:]) if learnings else '(none yet)'}
 
 What patterns worked? What should we do more of? What should we avoid?
 Reply with 1-3 bullet points, each on its own line starting with "- ".
@@ -251,10 +253,10 @@ Keep each under 80 chars. Only write genuinely new insights, not repeats."""
             for line in answer.split("\n")
             if line.strip().startswith("-") and len(line.strip()) > 5
         ]
-        for l in new_learnings:
-            if l not in learnings:
-                learnings.append(l)
-                log_action("learn", l)
+        for learning in new_learnings:
+            if learning not in learnings:
+                learnings.append(learning)
+                log_action("learn", learning)
 
         save_learnings(learnings)
     except Exception as e:
@@ -399,14 +401,16 @@ async def scroll_and_engage(browser, config: dict, learnings: list[str]):
         targets = random.sample(target_accounts, min(config.get("target_visits_per_session", 3), len(target_accounts)))
         print(f"  Phase 1: Visiting {len(targets)} target accounts...")
         for handle in targets:
-            l, f, r = await engage_target_account(browser, handle, config, learnings)
-            total_likes += l
-            total_follows += f
-            total_replies += r
+            likes_delta, follows_delta, replies_delta = await engage_target_account(
+                browser, handle, config, learnings
+            )
+            total_likes += likes_delta
+            total_follows += follows_delta
+            total_replies += replies_delta
             await human_delay(3, 8)
 
     # Phase 2: Scroll home feed with LLM decisions
-    print(f"  Phase 2: Scrolling home feed (LLM-guided)...")
+    print("  Phase 2: Scrolling home feed (LLM-guided)...")
     page = await browser.get("https://x.com/home")
     await human_delay(3, 5)
 
@@ -579,9 +583,9 @@ async def main():
             pause_actual = random.randint(int(pause_min * 0.7), int(pause_min * 1.3))
             print(f"\n  Closing tab, pausing {pause_actual} min...")
             log_action("pause", f"{pause_actual} min")
-            page = await browser.get("about:blank")
+            await browser.get("about:blank")
             await asyncio.sleep(pause_actual * 60)
-            print(f"  Resuming...")
+            print("  Resuming...")
 
     except KeyboardInterrupt:
         print("\nShutting down...")
@@ -594,7 +598,7 @@ async def setup_mode():
     print("Setup mode — log in and configure VPN")
     print("  Press Ctrl+C when done.\n")
     browser = await launch_browser(headless=False)
-    page = await browser.get("https://x.com/login")
+    await browser.get("https://x.com/login")
     print("Browser open — log in, enable VPN, set location to Americas.")
     try:
         while True:
@@ -645,9 +649,9 @@ async def launch_browser(headless=False):
 
     if "--windows" in sys.argv:
         print("  Connecting to Windows Chrome via CDP...")
-        import urllib.request
-        import urllib.parse
         import subprocess
+        import urllib.parse
+        import urllib.request
         candidate_urls = ["http://localhost:9222/json/version"]
         try:
             host_ip = subprocess.check_output(["sh", "-lc", "ip route | awk '/default/ {print $3}' | head -n1"], text=True).strip()

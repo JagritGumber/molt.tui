@@ -19,8 +19,6 @@ import argparse
 import asyncio
 import json
 import os
-import random
-import subprocess
 import sys
 import time
 import uuid
@@ -28,9 +26,15 @@ from pathlib import Path
 
 from x_browser import DRAFT_QUEUE, get_zai_config
 from x_feedback_collector import collect_feedback
+from x_runtime import (
+    acquire_global_lock,
+    get_account_handle,
+    read_json,
+    release_global_lock,
+    write_json,
+)
 from x_signal_feeder import build_signals
 from x_trend_analyzer import analyze
-from x_runtime import acquire_global_lock, get_account_handle, read_json, release_global_lock, write_json
 
 HOME_DIR = Path.home() / ".moltui"
 JIT_LOG = HOME_DIR / "x-jit-post-log.json"

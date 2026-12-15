@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import asyncio
+
 from x_browser import launch_browser
+
 
 async def dump(page, label):
     body = await page.evaluate('(document.body.innerText || "").slice(0, 2000)')

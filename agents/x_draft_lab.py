@@ -173,7 +173,7 @@ def fallback_generate(trend: dict, n: int) -> list[dict]:
     mode = trend.get("recommended_mode", "FOMO")
     bases = [
         {
-            "text": f"most people react to the feature. builders should react to the workflow it changes.",
+            "text": "most people react to the feature. builders should react to the workflow it changes.",
             "angle": "workflow shift",
             "media_type": "video",
             "media_concept": f"6-10 second before/after clip showing {topic.lower()} collapsing a workflow.",
@@ -182,16 +182,16 @@ def fallback_generate(trend: dict, n: int) -> list[dict]:
             "text": f"the interesting part of {trend.get('trend_key', 'this')} isn't the headline. it's what gets easier to ship now.",
             "angle": "what gets easier",
             "media_type": "screenshot",
-            "media_concept": f"clean screenshot of the result or output that makes the shift obvious at a glance.",
+            "media_concept": "clean screenshot of the result or output that makes the shift obvious at a glance.",
         },
         {
-            "text": f"a lot of these releases look like demos until someone turns them into a boring dependable workflow. that's usually where the value is.",
+            "text": "a lot of these releases look like demos until someone turns them into a boring dependable workflow. that's usually where the value is.",
             "angle": "demo to workflow",
             "media_type": "video",
             "media_concept": "simple screen recording that shows the boring useful loop, not the flashy headline moment.",
         },
         {
-            "text": f"most people chase the headline. i care more about what this changes in the product loop.",
+            "text": "most people chase the headline. i care more about what this changes in the product loop.",
             "angle": "product loop",
             "media_type": "image",
             "media_concept": "single visual comparing old loop vs new loop with one concrete output.",

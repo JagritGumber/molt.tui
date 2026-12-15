@@ -11,11 +11,11 @@ from pathlib import Path
 from x_browser import DRAFT_QUEUE
 from x_draft_lab import STRONG_THRESHOLD, critique_batch, generate_batch
 from x_feedback_collector import collect_feedback
+from x_just_in_time_post import build_draft_entry, queue_draft_entry
 from x_runtime import HOME_DIR, acquire_global_lock, read_json, release_global_lock, write_json
 from x_signal_feeder import build_signals
 from x_trend_analyzer import analyze
 from x_trend_nudger import choose_candidate, generate_ideas
-from x_just_in_time_post import build_draft_entry, queue_draft_entry
 
 MISSION_STATE = HOME_DIR / 'x-mission-state.json'
 MISSION_HISTORY = HOME_DIR / 'x-mission-history.json'

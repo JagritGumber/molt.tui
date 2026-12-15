@@ -6,7 +6,6 @@ Also includes the 1-hour soak test for scheduler stability.
 """
 
 import asyncio
-import os
 import time
 
 import pytest
@@ -35,9 +34,9 @@ class TestTrendToDraftToQueue:
         _skip_if_missing("agents.core.trends", "trends")
         _skip_if_missing("agents.core.drafts", "drafts")
 
+        from agents.core.drafts import DraftGenerator
         from agents.core.signals import SignalFeeder
         from agents.core.trends import TrendAnalyzer
-        from agents.core.drafts import DraftGenerator
 
         async def _test():
             # Step 1: Signals
@@ -88,8 +87,8 @@ class TestQueueToPost:
         _skip_if_missing("agents.core.drafts", "drafts")
 
         from agents.core.browser import BrowserManager
-        from agents.core.twitter import TwitterPage
         from agents.core.drafts import DraftGenerator
+        from agents.core.twitter import TwitterPage
 
         async def _test():
             # Seed queue with test draft
@@ -140,8 +139,9 @@ class TestSoakTest:
         """Scheduler runs for 1 hour in dry-run mode without crashing."""
         _skip_if_missing("agents.core.scheduler", "scheduler")
 
-        from agents.core.scheduler import Scheduler
         import resource
+
+        from agents.core.scheduler import Scheduler
 
         async def _test():
             s = Scheduler(dry_run=True)

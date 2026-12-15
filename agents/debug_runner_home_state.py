@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import asyncio
+
 from x_browser import launch_browser
+
 
 async def main():
     browser = await launch_browser(headless=False)

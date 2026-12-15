@@ -19,7 +19,14 @@ import sys
 import time
 from pathlib import Path
 
-from x_browser import ACTION_LOG, launch_browser, load_config, load_learnings, llm_reflect, scroll_and_engage
+from x_browser import (
+    ACTION_LOG,
+    launch_browser,
+    llm_reflect,
+    load_config,
+    load_learnings,
+    scroll_and_engage,
+)
 
 HOME_DIR = Path.home() / ".moltui"
 SCROLL_RUNNER_LOG = HOME_DIR / "x-scroll-runner-log.json"

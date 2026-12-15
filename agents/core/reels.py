@@ -16,7 +16,13 @@ import subprocess
 import time
 from pathlib import Path
 
-from moviepy import VideoFileClip, TextClip, CompositeVideoClip, ColorClip, concatenate_videoclips, vfx
+from moviepy import (
+    ColorClip,
+    CompositeVideoClip,
+    TextClip,
+    VideoFileClip,
+    concatenate_videoclips,
+)
 
 HOME = Path.home() / ".moltui"
 REELS_DIR = HOME / "reels"
@@ -116,6 +122,7 @@ async def discover_reels_via_cdp(cdp_host: str = "172.22.80.1", cdp_port: int = 
     Saves results to captured-reels.json.
     """
     import re
+
     import zendriver as zd
     from zendriver import cdp as cdp_mod
 
@@ -294,8 +301,10 @@ def process_reel(
         preset="fast",
     )
     for c in [final, clip, main, outro]:
-        try: c.close()
-        except: pass
+        try:
+            c.close()
+        except Exception:
+            pass
 
     return output
 
@@ -329,7 +338,7 @@ async def fetch_and_process_reel(caption: str = None) -> Path | None:
 
     path = download_reel(url)
     if not path:
-        print(f"  REELS: download failed")
+        print("  REELS: download failed")
         return None
 
     if not caption:

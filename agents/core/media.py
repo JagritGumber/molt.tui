@@ -13,8 +13,10 @@ import random
 from pathlib import Path
 
 from agents.core.images import (
-    make_terminal_image, make_code_card, make_tweet_card,
-    make_metrics_card, make_milestone_card,
+    make_code_card,
+    make_metrics_card,
+    make_terminal_image,
+    make_tweet_card,
 )
 
 CLIPS_DIR = Path.home() / ".moltui" / "clips"

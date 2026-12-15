@@ -19,17 +19,19 @@ Usage:
 
 import json
 import sys
-import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from agents.core.profile import (
-    load_profile, add_operator_note,
-    get_pending_suggestions, PROFILE_FILE,
-)
 from agents.core.config import (
-    POST_HISTORY, DRAFTS_FILE, SCHEDULER_LOG,
-    load_json, save_json,
+    DRAFTS_FILE,
+    POST_HISTORY,
+    load_json,
+)
+from agents.core.profile import (
+    PROFILE_FILE,
+    add_operator_note,
+    get_pending_suggestions,
+    load_profile,
 )
 
 ET = ZoneInfo("America/New_York")
@@ -37,7 +39,7 @@ ET = ZoneInfo("America/New_York")
 
 def cmd_note(text: str):
     add_operator_note(text)
-    print(f"Saved. The agent will use this in future drafts.")
+    print("Saved. The agent will use this in future drafts.")
     print(f"  > {text}")
 
 

@@ -10,9 +10,9 @@ import urllib.request
 from pathlib import Path
 
 from x_browser import get_zai_config
+from x_runtime import HOME_DIR, get_account
 from x_signal_feeder import build_signals
 from x_trend_analyzer import analyze
-from x_runtime import HOME_DIR, get_account
 
 NUDGE_LOG = HOME_DIR / 'x-trend-nudges.json'
 PC_NOTIFY = 'D:\\moltui\\windows\\x_pc_notify.ps1'

@@ -9,15 +9,18 @@ Three modes:
 All output: MP4, 1080x1080 or 1280x720, under 30 seconds.
 """
 
-import os
 import json
+import os
 import random
 import urllib.request
 from pathlib import Path
 
 from moviepy import (
-    VideoFileClip, TextClip, CompositeVideoClip,
-    ColorClip, concatenate_videoclips, vfx,
+    ColorClip,
+    CompositeVideoClip,
+    TextClip,
+    VideoFileClip,
+    vfx,
 )
 
 HOME = Path.home() / ".moltui"

@@ -22,7 +22,13 @@ import time
 import uuid
 from pathlib import Path
 
-from x_runtime import acquire_global_lock, read_json, refresh_global_lock, release_global_lock, write_json
+from x_runtime import (
+    acquire_global_lock,
+    read_json,
+    refresh_global_lock,
+    release_global_lock,
+    write_json,
+)
 
 HOME_DIR = Path.home() / ".moltui"
 QUEUE_FILE = HOME_DIR / "x-automation-queue.json"

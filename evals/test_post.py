@@ -50,7 +50,7 @@ class TestComposeBox:
             opened = await tw.open_compose()
             assert opened, "Compose box did not open"
             # Verify textarea exists
-            has_textarea = await page.evaluate(
+            has_textarea = await tw.page.evaluate(
                 "!!document.querySelector('[data-testid=\"tweetTextarea_0\"]')"
             )
             assert has_textarea, "tweetTextarea_0 not found after opening compose"
@@ -81,7 +81,7 @@ class TestTextEntry:
             assert inserted, "fill_compose returned False"
 
             # Read back what's in the compose box
-            content = await page.evaluate("""
+            content = await tw.page.evaluate("""
                 (() => {
                     const el = document.querySelector(
                         '[data-testid="tweetTextarea_0"] [contenteditable]'
@@ -200,7 +200,7 @@ class TestComposeCancel:
             assert closed, "Failed to close compose modal"
 
             # Verify compose is gone
-            has_textarea = await page.evaluate(
+            has_textarea = await tw.page.evaluate(
                 "!!document.querySelector('[data-testid=\"tweetTextarea_0\"]')"
             )
             assert not has_textarea, "Compose box still open after close"

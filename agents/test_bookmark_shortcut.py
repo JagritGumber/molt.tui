@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+
 from x_browser import launch_browser
 
 TWEET_URL = "https://x.com/karpathy/status/2036836816654147718"
