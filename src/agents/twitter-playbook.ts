@@ -2,9 +2,9 @@
 // Used by tweet generator to produce high-engagement content
 // Sources: @mattpocockuk, @theo, @levelsio, @rauchg, @swyx, @tibo_maker
 
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
-import { getConfigDir, ensureDirs } from "../utils/config.ts";
+import { atomicWriteJson, getConfigDir, ensureDirs } from "../utils/config.ts";
 
 export interface TweetPattern {
   name: string;
@@ -151,7 +151,11 @@ export function loadPlaybook(): Playbook {
 export function savePlaybook(playbook: Playbook) {
   ensureDirs();
   playbook.updatedAt = new Date().toISOString();
-  writeFileSync(getPlaybookFile(), JSON.stringify(playbook, null, 2));
+  atomicWriteJson(getPlaybookFile(), playbook);
+}
+
+function safeWeight(value: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
 // Simple weighted random fallback (no LLM)
@@ -159,13 +163,13 @@ export function pickPatternRandom(playbook: Playbook): TweetPattern {
   if (playbook.patterns.length === 0) {
     throw new Error("Playbook has no tweet patterns");
   }
-  const totalWeight = playbook.patterns.reduce((s, p) => s + Math.max(0, p.avgEngagement), 0);
+  const totalWeight = playbook.patterns.reduce((s, p) => s + safeWeight(p.avgEngagement), 0);
   if (totalWeight <= 0) {
     return playbook.patterns[Math.floor(Math.random() * playbook.patterns.length)]!;
   }
   let r = Math.random() * totalWeight;
   for (const p of playbook.patterns) {
-    r -= Math.max(0, p.avgEngagement);
+    r -= safeWeight(p.avgEngagement);
     if (r <= 0) return p;
   }
   return playbook.patterns[playbook.patterns.length - 1]!;

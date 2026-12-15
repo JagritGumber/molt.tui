@@ -83,6 +83,18 @@ describe("playbook loading and selection", () => {
     };
     const picked = pickPatternRandom(zeroWeight);
     expect(["a", "b"]).toContain(picked.name);
+
+    const nanWeight: Playbook = {
+      patterns: [
+        { name: "nan-pat", template: "", example: "", avgEngagement: Number.NaN, bestFor: [] },
+        { name: "ok-pat", template: "", example: "", avgEngagement: 5, bestFor: [] },
+      ],
+      styles: [],
+      rules: [],
+      avoid: [],
+      updatedAt: "",
+    };
+    expect(pickPatternRandom(nanWeight).name).toBe("ok-pat");
   });
 });
 
@@ -159,5 +171,25 @@ describe("RL tracking and weight updates", () => {
     expect(boldAfter).not.toBe(boldBefore);
     expect(discAfter).toBeLessThan(discBefore);
     expect(discAfter).toBeGreaterThanOrEqual(1);
+  });
+
+  test("deduplicates repeated tweetId tracking and guards NaN/Infinity metrics", () => {
+    trackTweet("", "bold-claim", "blank id ignored");
+    expect(loadTracked()).toHaveLength(0);
+
+    trackTweet("dup-1", "bold-claim", "v1", 1000);
+    trackTweet("dup-1", "discovery", "v2", 2000);
+    const tracked = loadTracked();
+    expect(tracked).toHaveLength(1);
+    expect(tracked[0]?.pattern).toBe("discovery");
+    expect(tracked[0]?.content).toBe("v2");
+
+    expect(recordMetrics("dup-1", Number.NaN, Number.POSITIVE_INFINITY, -5, Number.NaN)).toBe(true);
+    const measured = loadTracked()[0]!;
+    expect(measured.likes).toBe(0);
+    expect(measured.retweets).toBe(0);
+    expect(measured.replies).toBe(0);
+    expect(measured.impressions).toBe(0);
+    expect(measured.score).toBe(0);
   });
 });

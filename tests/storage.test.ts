@@ -76,6 +76,19 @@ describe("config storage", () => {
     expect(recovered.zaiModel).toBe("GLM-4.7-FlashX");
     expect(recovered.zaiApiKey).toBe("");
   });
+
+  test("falls back to typed defaults when config fields have invalid types", () => {
+    loadConfig();
+    writeFileSync(
+      join(tempHome, "config.json"),
+      JSON.stringify({ zaiApiKey: 42, zaiModel: "   ", moltbookApiKey: null, dataDir: "" }),
+    );
+    const cfg = loadConfig();
+    expect(cfg.zaiApiKey).toBe("");
+    expect(cfg.zaiModel).toBe("GLM-4.7-FlashX");
+    expect(cfg.moltbookApiKey).toBe("");
+    expect(cfg.dataDir).toBe(tempHome);
+  });
 });
 
 describe("task store", () => {
@@ -172,6 +185,34 @@ describe("task store", () => {
       "done-high",
     ]);
   });
+
+  test("ignores malformed task files and preserves createdAt across updates", () => {
+    const valid = createTask({
+      title: "Valid task",
+      description: "",
+      priority: "med",
+      status: "todo",
+      dueDate: "",
+      tags: ["ok"],
+    });
+    writeFileSync(join(tempHome, "tasks", "bad-array.json"), "[]");
+    writeFileSync(join(tempHome, "tasks", "bad-empty.json"), "{}");
+    writeFileSync(
+      join(tempHome, "tasks", "partial-task.json"),
+      JSON.stringify({ id: "partial-task", title: "Partial", status: "bogus", priority: "bogus" }),
+    );
+
+    const listed = listTasks();
+    expect(listed.map((t) => t.id).sort()).toEqual([valid.id, "partial-task"].sort());
+    const partial = getTask("partial-task");
+    expect(partial?.status).toBe("todo");
+    expect(partial?.priority).toBe("med");
+    expect(partial?.tags).toEqual([]);
+    expect(sortTasks(listed)).toHaveLength(2);
+
+    const updated = updateTask(valid.id, { title: "Renamed", createdAt: "" });
+    expect(updated?.createdAt).toBe(valid.createdAt);
+  });
 });
 
 describe("agent personality store", () => {
@@ -204,6 +245,27 @@ describe("agent personality store", () => {
     expect(deleteAgent(a1.id)).toBe(true);
     expect(getAgent("../config")).toBeNull();
     expect(deleteAgent("../config")).toBe(false);
+  });
+
+  test("ignores corrupt or malformed agent profiles on disk", () => {
+    const valid = createAgent({
+      name: "CleanAgent",
+      tone: "direct",
+      topics: ["rust"],
+      style: "terse",
+      bio: "builder",
+      constraints: "",
+      submolts: ["general"],
+      moltbookAgentId: "",
+    });
+    writeFileSync(join(tempHome, "agents", "corrupt.json"), "[]");
+    writeFileSync(join(tempHome, "agents", "partial.json"), JSON.stringify({ id: "partial", name: "Partial" }));
+
+    const agents = listAgents();
+    expect(agents.map((a) => a.id).sort()).toEqual([valid.id, "partial"].sort());
+    const partial = getAgent("partial");
+    expect(partial?.topics).toEqual([]);
+    expect(partial?.submolts).toEqual([]);
   });
 });
 
@@ -240,5 +302,23 @@ describe("agent learnings store", () => {
     expect(getLearnings("../escape")).toEqual([]);
     expect(removeLearning("../escape", "id")).toBe(false);
     expect(() => addLearning("../escape", { type: "avoid", lesson: "x", strength: 3 })).toThrow();
+  });
+
+  test("filters malformed entries from persisted learnings JSON", () => {
+    addLearning("dirty-agent", { type: "prefer", lesson: "  Keep it crisp  ", strength: 4 });
+    writeFileSync(
+      join(tempHome, "learnings", "dirty-agent.json"),
+      JSON.stringify([
+        null,
+        { id: "", lesson: "missing id" },
+        { id: "bad-1", lesson: "   " },
+        { id: "good-1", type: "unknown", lesson: "Fallback type works", strength: 9 },
+      ]),
+    );
+    const items = getLearnings("dirty-agent");
+    expect(items).toHaveLength(1);
+    expect(items[0]?.type).toBe("correction");
+    expect(items[0]?.strength).toBe(5);
+    expect(buildLearningPrompt("dirty-agent")).toContain("Fallback type works");
   });
 });

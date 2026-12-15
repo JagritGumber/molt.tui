@@ -5,10 +5,10 @@
 // Patterns that get engagement go UP, patterns that flop go DOWN
 // This compounds: over weeks the system learns what actually works for YOUR audience
 
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
-import { getConfigDir, ensureDirs } from "../utils/config.ts";
-import { loadPlaybook, savePlaybook, type Playbook } from "./twitter-playbook.ts";
+import { atomicWriteJson, getConfigDir, ensureDirs } from "../utils/config.ts";
+import { loadPlaybook, savePlaybook } from "./twitter-playbook.ts";
 
 // A tracked tweet — maps a tweet to the pattern that generated it
 export interface TrackedTweet {
@@ -47,22 +47,36 @@ export function loadTracked(): TrackedTweet[] {
   return [];
 }
 
+function safeMetric(value: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
 function saveTracked(tweets: TrackedTweet[]) {
   ensureDirs();
   // Keep last 100 tracked tweets
   if (tweets.length > 100) tweets = tweets.slice(-100);
-  try { writeFileSync(getRlFile(), JSON.stringify(tweets, null, 2)); } catch { /* non-fatal */ }
+  try { atomicWriteJson(getRlFile(), tweets); } catch { /* non-fatal */ }
 }
 
 // ── Track a new tweet ──
 
 export function trackTweet(tweetId: string, pattern: string, content: string, postedAt = Date.now()) {
+  const cleanId = tweetId.trim();
+  if (!cleanId) return;
   const tweets = loadTracked();
+  const existing = tweets.find((t) => t.tweetId === cleanId);
+  if (existing) {
+    existing.pattern = pattern;
+    existing.content = content;
+    existing.postedAt = Number.isFinite(postedAt) ? postedAt : Date.now();
+    saveTracked(tweets);
+    return;
+  }
   tweets.push({
-    tweetId,
+    tweetId: cleanId,
     pattern,
     content,
-    postedAt,
+    postedAt: Number.isFinite(postedAt) ? postedAt : Date.now(),
     measured: false,
     likes: 0, retweets: 0, replies: 0, impressions: 0, score: 0,
   });
@@ -89,10 +103,10 @@ export function recordMetrics(
   const tweet = tweets.find(t => t.tweetId === tweetId);
   if (!tweet) return false;
 
-  const safeLikes = Math.max(0, likes);
-  const safeRetweets = Math.max(0, retweets);
-  const safeReplies = Math.max(0, replies);
-  const safeImpressions = Math.max(0, impressions);
+  const safeLikes = safeMetric(likes);
+  const safeRetweets = safeMetric(retweets);
+  const safeReplies = safeMetric(replies);
+  const safeImpressions = safeMetric(impressions);
 
   tweet.likes = safeLikes;
   tweet.retweets = safeRetweets;

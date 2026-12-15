@@ -1,9 +1,9 @@
 // Agent learning system - stores lessons from user corrections
 // Each agent accumulates learnings that refine future generations
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync } from "fs";
 import { join } from "path";
-import { getConfigDir } from "../utils/config.ts";
+import { atomicWriteJson, getConfigDir } from "../utils/config.ts";
 import { isValidAgentId } from "./personality.ts";
 
 export interface Learning {
@@ -36,6 +36,34 @@ function clampStrength(value: number): number {
   return Math.max(1, Math.min(5, Math.round(value)));
 }
 
+const VALID_LEARNING_TYPES = new Set<Learning["type"]>([
+  "style",
+  "tone",
+  "topic",
+  "avoid",
+  "prefer",
+  "correction",
+]);
+
+function normalizeLearning(raw: unknown): Learning | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== "string" || !obj.id.trim()) return null;
+  if (typeof obj.lesson !== "string" || !obj.lesson.trim()) return null;
+  const type: Learning["type"] =
+    typeof obj.type === "string" && VALID_LEARNING_TYPES.has(obj.type as Learning["type"])
+      ? (obj.type as Learning["type"])
+      : "correction";
+  return {
+    id: obj.id,
+    timestamp: typeof obj.timestamp === "string" ? obj.timestamp : "",
+    type,
+    lesson: obj.lesson.trim(),
+    context: typeof obj.context === "string" ? obj.context : undefined,
+    strength: clampStrength(typeof obj.strength === "number" ? obj.strength : 3),
+  };
+}
+
 export function getLearnings(agentId: string): Learning[] {
   if (!isValidAgentId(agentId)) return [];
   ensureDir();
@@ -43,7 +71,13 @@ export function getLearnings(agentId: string): Learning[] {
   if (!existsSync(p)) return [];
   try {
     const parsed = JSON.parse(readFileSync(p, "utf-8"));
-    return Array.isArray(parsed) ? (parsed as Learning[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const results: Learning[] = [];
+    for (const item of parsed) {
+      const normalized = normalizeLearning(item);
+      if (normalized) results.push(normalized);
+    }
+    return results;
   } catch {
     return [];
   }
@@ -57,6 +91,7 @@ export function addLearning(agentId: string, learning: Omit<Learning, "id" | "ti
   const learnings = getLearnings(agentId);
   const entry: Learning = {
     ...learning,
+    lesson: learning.lesson.trim(),
     strength: clampStrength(learning.strength),
     id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
     timestamp: new Date().toISOString(),
@@ -73,7 +108,7 @@ export function addLearning(agentId: string, learning: Omit<Learning, "id" | "ti
     }
   }
 
-  writeFileSync(learningsPath(agentId), JSON.stringify(learnings, null, 2));
+  atomicWriteJson(learningsPath(agentId), learnings);
   return entry;
 }
 
@@ -83,7 +118,7 @@ export function removeLearning(agentId: string, learningId: string): boolean {
   const idx = learnings.findIndex((l) => l.id === learningId);
   if (idx === -1) return false;
   learnings.splice(idx, 1);
-  writeFileSync(learningsPath(agentId), JSON.stringify(learnings, null, 2));
+  atomicWriteJson(learningsPath(agentId), learnings);
   return true;
 }
 
