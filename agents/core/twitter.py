@@ -305,7 +305,7 @@ class TwitterPage:
             if random.random() < 0.1:
                 distance = -random.randint(50, 150)
             await self.page.evaluate(f"window.scrollBy(0, {distance})")
-            await _human_delay(1.0, 3.0)
+            await _human_delay(1.5, 3.2)
 
     async def post_from_queue(self) -> bool:
         """Pick first queued draft and post it."""
