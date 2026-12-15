@@ -10,6 +10,7 @@
     "dev": "bun --watch run src/index.ts",
     "task": "bun run src/task-cli.ts",
     "learn": "bun run src/learn-cli.ts",
+    "doctor": "bun run src/doctor-cli.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit",
     "lint": "bun run scripts/ts-check.ts"
@@ -17,7 +18,8 @@
   "bin": {
     "moltui": "src/index.ts",
     "molt-task": "src/task-cli.ts",
-    "molt-learn": "src/learn-cli.ts"
+    "molt-learn": "src/learn-cli.ts",
+    "molt-doctor": "src/doctor-cli.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
