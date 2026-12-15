@@ -10,6 +10,14 @@ import {
 } from "../tasks/store.ts";
 import { watch, type FSWatcher } from "fs";
 import type { KeyEvent } from "../tui/input.ts";
+import {
+  clampTaskSelection,
+  computeTaskScrollOffset,
+  isValidIsoDate,
+  nextTaskFilter,
+  parseTaskCommand,
+  type TaskFilter,
+} from "./tasks-state.ts";
 
 type Mode = "list" | "create" | "edit" | "confirm-delete" | "command";
 
@@ -30,13 +38,14 @@ let formFocus = 0;
 let editingTaskId = "";
 
 // ── Filter ──
-let filterStatus: TaskStatus | "all" = "all";
+let filterStatus: TaskFilter = "all";
 
 function reload() {
   let all = sortTasks(listTasks());
   if (filterStatus !== "all") all = all.filter((t) => t.status === filterStatus);
   tasks = all;
-  if (selectedIndex >= tasks.length) selectedIndex = Math.max(0, tasks.length - 1);
+  selectedIndex = clampTaskSelection(selectedIndex, tasks.length);
+  if (tasks.length === 0) scrollOffset = 0;
 }
 
 function resetForm(task?: Task) {
@@ -66,9 +75,9 @@ const PRIO_BADGE: Record<Priority, string> = {
 
 function renderList() {
   const { rows, cols } = getTermSize();
-  const w = Math.min(80, cols - 4);
+  const w = Math.max(10, Math.min(80, cols - 4));
   const cmdBarHeight = mode === "command" ? 3 : 0;
-  const maxVisible = rows - 8 - cmdBarHeight;
+  const maxVisible = Math.max(1, rows - 8 - cmdBarHeight);
 
   cursor.to(3, 3);
   write(`${fg.brightCyan}${style.bold}Tasks${style.reset}`);
@@ -97,8 +106,7 @@ function renderList() {
   }
 
   // Scroll
-  if (selectedIndex < scrollOffset) scrollOffset = selectedIndex;
-  if (selectedIndex >= scrollOffset + maxVisible) scrollOffset = selectedIndex - maxVisible + 1;
+  scrollOffset = computeTaskScrollOffset(selectedIndex, scrollOffset, maxVisible, tasks.length);
 
   for (let i = 0; i < maxVisible; i++) {
     const idx = scrollOffset + i;
@@ -148,8 +156,8 @@ function renderList() {
 }
 
 function renderCommandBar(rows: number, cols: number) {
-  const w = Math.min(80, cols - 4);
-  const barRow = rows - 3;
+  const w = Math.max(10, Math.min(80, cols - 4));
+  const barRow = Math.max(5, rows - 3);
 
   cursor.to(barRow, 3);
   write(`${bg.rgb(30, 30, 50)}${fg.brightCyan}:${fg.brightWhite}${fitWidth(cmdInput, w - 2)}${style.reset}`);
@@ -160,7 +168,7 @@ function renderCommandBar(rows: number, cols: number) {
 
 function renderForm(title: string) {
   const { cols } = getTermSize();
-  const w = Math.min(65, cols - 6);
+  const w = Math.max(10, Math.min(65, cols - 6));
 
   cursor.to(3, 3);
   write(`${fg.brightCyan}${style.bold}${title}${style.reset}`);
@@ -181,30 +189,7 @@ function renderConfirmDelete() {
   drawDialog("Delete Task", `Delete "${task.title}"?`, ["y = yes", "n = no"]);
 }
 
-// ── Command parser ──
-
-function parseDate(input: string): string {
-  const lower = input.toLowerCase().trim();
-  const today = new Date();
-  if (lower === "today") return today.toISOString().slice(0, 10);
-  if (lower === "tomorrow" || lower === "tmr") {
-    today.setDate(today.getDate() + 1);
-    return today.toISOString().slice(0, 10);
-  }
-  if (lower === "next week" || lower === "nextweek") {
-    today.setDate(today.getDate() + 7);
-    return today.toISOString().slice(0, 10);
-  }
-  // Try parsing +Nd (e.g. +3d = 3 days from now)
-  const relMatch = lower.match(/^\+(\d+)d$/);
-  if (relMatch) {
-    today.setDate(today.getDate() + parseInt(relMatch[1]!));
-    return today.toISOString().slice(0, 10);
-  }
-  // ISO date
-  if (/^\d{4}-\d{2}-\d{2}$/.test(lower)) return lower;
-  return "";
-}
+// ── Command execution ──
 
 function executeCommand(raw: string) {
   const input = raw.trim();
@@ -213,227 +198,154 @@ function executeCommand(raw: string) {
   cmdHistory.unshift(input);
   if (cmdHistory.length > 50) cmdHistory.pop();
 
-  // ── add / new ──
-  const addMatch = input.match(/^(?:add|new|a)\s+(.+)$/i);
-  if (addMatch) {
-    const parsed = parseInlineTask(addMatch[1]!);
-    createTask({
-      title: parsed.title,
-      description: "",
-      priority: parsed.priority,
-      status: "todo",
-      dueDate: parsed.dueDate,
-      tags: parsed.tags,
-    });
-    app.flash(`+ ${parsed.title}`);
-    reload();
-    return;
-  }
-
-  // ── done / x ──
-  if (/^(?:done|x|finish|complete)(?:\s+(\d+))?$/i.test(input)) {
-    const m = input.match(/(\d+)/);
-    const idx = m ? parseInt(m[1]!) - 1 : selectedIndex;
-    const task = tasks[idx];
-    if (task) {
-      updateTask(task.id, { status: "done" });
-      app.flash(`✓ ${task.title}`);
+  const cmd = parseTaskCommand(input);
+  switch (cmd.kind) {
+    case "empty":
+      return;
+    case "add": {
+      if (!cmd.task.title) {
+        app.flash("Task title is required");
+        return;
+      }
+      createTask({
+        title: cmd.task.title,
+        description: "",
+        priority: cmd.task.priority,
+        status: "todo",
+        dueDate: cmd.task.dueDate,
+        tags: cmd.task.tags,
+      });
+      app.flash(`+ ${cmd.task.title}`);
       reload();
+      return;
     }
-    return;
-  }
-
-  // ── todo ──
-  if (/^todo(?:\s+(\d+))?$/i.test(input)) {
-    const m = input.match(/(\d+)/);
-    const idx = m ? parseInt(m[1]!) - 1 : selectedIndex;
-    const task = tasks[idx];
-    if (task) {
-      updateTask(task.id, { status: "todo" });
-      app.flash(`○ ${task.title}`);
+    case "status": {
+      const idx = cmd.targetIndex ?? selectedIndex;
+      const task = tasks[idx];
+      if (!task) {
+        app.flash("Task index out of range");
+        return;
+      }
+      updateTask(task.id, { status: cmd.status });
+      const icon = cmd.status === "done" ? "✓" : cmd.status === "in-progress" ? "◑" : "○";
+      app.flash(`${icon} ${task.title}`);
       reload();
+      return;
     }
-    return;
-  }
-
-  // ── wip / start / active ──
-  if (/^(?:wip|start|active|begin|working)(?:\s+(\d+))?$/i.test(input)) {
-    const m = input.match(/(\d+)/);
-    const idx = m ? parseInt(m[1]!) - 1 : selectedIndex;
-    const task = tasks[idx];
-    if (task) {
-      updateTask(task.id, { status: "in-progress" });
-      app.flash(`◑ ${task.title}`);
+    case "priority": {
+      const idx = cmd.targetIndex ?? selectedIndex;
+      const task = tasks[idx];
+      if (!task) {
+        app.flash("Task index out of range");
+        return;
+      }
+      updateTask(task.id, { priority: cmd.priority });
+      app.flash(`${task.title} -> ${cmd.priority}`);
       reload();
+      return;
     }
-    return;
-  }
-
-  // ── priority ──
-  if (/^(?:high|med|low|h|m|l)(?:\s+(\d+))?$/i.test(input)) {
-    const m = input.match(/(\d+)/);
-    const idx = m ? parseInt(m[1]!) - 1 : selectedIndex;
-    const task = tasks[idx];
-    const prioMap: Record<string, Priority> = { h: "high", high: "high", m: "med", med: "med", l: "low", low: "low" };
-    const prio = prioMap[input.replace(/\s+\d+$/, "").toLowerCase()];
-    if (task && prio) {
-      updateTask(task.id, { priority: prio });
-      app.flash(`${task.title} → ${prio}`);
-      reload();
+    case "due": {
+      const task = tasks[selectedIndex];
+      if (!cmd.date) {
+        app.flash("Bad date. Use: today, tomorrow, +3d, 2026-03-25");
+        return;
+      }
+      if (task) {
+        updateTask(task.id, { dueDate: cmd.date });
+        app.flash(`${task.title} due ${cmd.date}`);
+        reload();
+      }
+      return;
     }
-    return;
-  }
-
-  // ── due ──
-  const dueMatch = input.match(/^due\s+(.+)$/i);
-  if (dueMatch) {
-    const task = tasks[selectedIndex];
-    const date = parseDate(dueMatch[1]!);
-    if (task && date) {
-      updateTask(task.id, { dueDate: date });
-      app.flash(`${task.title} due ${date}`);
-      reload();
-    } else if (!date) {
-      app.flash("Bad date. Use: today, tomorrow, +3d, 2026-03-25");
+    case "tag": {
+      const task = tasks[selectedIndex];
+      if (task && cmd.tags.length > 0) {
+        const merged = [...new Set([...task.tags, ...cmd.tags])];
+        updateTask(task.id, { tags: merged });
+        app.flash(`${task.title} +${cmd.tags.join(" +")}`);
+        reload();
+      }
+      return;
     }
-    return;
-  }
-
-  // ── tag ──
-  const tagMatch = input.match(/^tag\s+(.+)$/i);
-  if (tagMatch) {
-    const task = tasks[selectedIndex];
-    if (task) {
-      const newTags = tagMatch[1]!.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
-      const merged = [...new Set([...task.tags, ...newTags])];
-      updateTask(task.id, { tags: merged });
-      app.flash(`${task.title} +${newTags.join(" +")}`);
-      reload();
+    case "untag": {
+      const task = tasks[selectedIndex];
+      if (task && cmd.tags.length > 0) {
+        const filtered = task.tags.filter((t) => !cmd.tags.includes(t));
+        updateTask(task.id, { tags: filtered });
+        app.flash(`${task.title} -${cmd.tags.join(" -")}`);
+        reload();
+      }
+      return;
     }
-    return;
-  }
-
-  // ── untag ──
-  const untagMatch = input.match(/^untag\s+(.+)$/i);
-  if (untagMatch) {
-    const task = tasks[selectedIndex];
-    if (task) {
-      const remove = untagMatch[1]!.split(",").map((t) => t.trim().replace(/^#/, ""));
-      const filtered = task.tags.filter((t) => !remove.includes(t));
-      updateTask(task.id, { tags: filtered });
-      app.flash(`${task.title} -${remove.join(" -")}`);
-      reload();
+    case "rename": {
+      const task = tasks[selectedIndex];
+      if (task && cmd.title) {
+        updateTask(task.id, { title: cmd.title });
+        app.flash(`Renamed -> ${cmd.title}`);
+        reload();
+      }
+      return;
     }
-    return;
-  }
-
-  // ── rename ──
-  const renameMatch = input.match(/^(?:rename|title)\s+(.+)$/i);
-  if (renameMatch) {
-    const task = tasks[selectedIndex];
-    if (task) {
-      updateTask(task.id, { title: renameMatch[1]!.trim() });
-      app.flash(`Renamed → ${renameMatch[1]!.trim()}`);
-      reload();
-    }
-    return;
-  }
-
-  // ── del / rm ──
-  if (/^(?:del|rm|delete|remove)(?:\s+(\d+))?$/i.test(input)) {
-    const m = input.match(/(\d+)/);
-    const idx = m ? parseInt(m[1]!) - 1 : selectedIndex;
-    const task = tasks[idx];
-    if (task) {
+    case "delete": {
+      const idx = cmd.targetIndex ?? selectedIndex;
+      const task = tasks[idx];
+      if (!task) {
+        app.flash("Task index out of range");
+        return;
+      }
       deleteTask(task.id);
       app.flash(`Deleted "${task.title}"`);
       reload();
+      return;
     }
-    return;
-  }
-
-  // ── clear done ──
-  if (/^clear\s+done$/i.test(input)) {
-    const allTasks = listTasks();
-    const done = allTasks.filter((t) => t.status === "done");
-    done.forEach((t) => deleteTask(t.id));
-    app.flash(`Cleared ${done.length} done tasks`);
-    reload();
-    return;
-  }
-
-  // ── filter ──
-  const filterMatch = input.match(/^(?:filter|show|view)\s+(all|todo|active|wip|done|in-progress)$/i);
-  if (filterMatch) {
-    const map: Record<string, TaskStatus | "all"> = {
-      all: "all", todo: "todo", active: "in-progress", wip: "in-progress",
-      "in-progress": "in-progress", done: "done",
-    };
-    filterStatus = map[filterMatch[1]!.toLowerCase()] || "all";
-    reload();
-    app.flash(`Filter: ${filterStatus}`);
-    return;
-  }
-
-  // ── goto ──
-  if (/^\d+$/.test(input)) {
-    const idx = parseInt(input) - 1;
-    if (idx >= 0 && idx < tasks.length) {
-      selectedIndex = idx;
-      app.requestRender();
+    case "clear-done": {
+      const done = listTasks().filter((t) => t.status === "done");
+      done.forEach((t) => deleteTask(t.id));
+      app.flash(`Cleared ${done.length} done tasks`);
+      reload();
+      return;
     }
-    return;
-  }
-
-  // ── help ──
-  if (/^(?:help|h|\?)$/i.test(input)) {
-    app.flash("add <t> • done/wip/todo [n] • high/med/low • due <d> • tag/untag • del • clear done • filter • rename");
-    return;
-  }
-
-  app.flash(`Unknown: "${input}" — type help for commands`);
-}
-
-// Parse inline task: "fix login !high @work due tomorrow"
-function parseInlineTask(raw: string): { title: string; priority: Priority; dueDate: string; tags: string[] } {
-  let priority: Priority = "med";
-  let dueDate = "";
-  const tags: string[] = [];
-  const words: string[] = [];
-
-  const parts = raw.split(/\s+/);
-  let i = 0;
-  while (i < parts.length) {
-    const w = parts[i]!;
-    if (w === "!high" || w === "!h") { priority = "high"; }
-    else if (w === "!med" || w === "!m") { priority = "med"; }
-    else if (w === "!low" || w === "!l") { priority = "low"; }
-    else if (w.startsWith("@")) { tags.push(w.slice(1)); }
-    else if (w.toLowerCase() === "due" && i + 1 < parts.length) {
-      i++;
-      // Collect the rest of the due phrase (e.g. "next week" = 2 words)
-      let dateStr = parts[i]!;
-      if (dateStr.toLowerCase() === "next" && i + 1 < parts.length) {
-        i++;
-        dateStr += " " + parts[i]!;
+    case "filter": {
+      filterStatus = cmd.filter;
+      reload();
+      app.flash(`Filter: ${filterStatus}`);
+      return;
+    }
+    case "goto": {
+      if (cmd.targetIndex >= 0 && cmd.targetIndex < tasks.length) {
+        selectedIndex = cmd.targetIndex;
+        app.requestRender();
+      } else {
+        app.flash("Task index out of range");
       }
-      dueDate = parseDate(dateStr);
+      return;
     }
-    else { words.push(w); }
-    i++;
+    case "help": {
+      app.flash("add <t> • done/wip/todo [n] • high/med/low • due <d> • tag/untag • del • clear done • filter • rename");
+      return;
+    }
+    case "unknown": {
+      app.flash(`Unknown: "${cmd.raw}" (type help for commands)`);
+      return;
+    }
   }
-
-  return { title: words.join(" "), priority, dueDate, tags };
 }
 
 // ── Key handlers ──
 
 function handleListKey(key: KeyEvent) {
+  const pageSize = Math.max(1, getTermSize().rows - 8);
   if (key.name === "up" || key.name === "k") {
-    selectedIndex = Math.max(0, selectedIndex - 1);
+    selectedIndex = clampTaskSelection(selectedIndex - 1, tasks.length);
     app.requestRender();
   } else if (key.name === "down" || key.name === "j") {
-    selectedIndex = Math.min(tasks.length - 1, selectedIndex + 1);
+    selectedIndex = clampTaskSelection(selectedIndex + 1, tasks.length);
+    app.requestRender();
+  } else if (key.name === "pageup") {
+    selectedIndex = clampTaskSelection(selectedIndex - pageSize, tasks.length);
+    app.requestRender();
+  } else if (key.name === "pagedown") {
+    selectedIndex = clampTaskSelection(selectedIndex + pageSize, tasks.length);
     app.requestRender();
   } else if (key.name === ":" || key.name === "/") {
     mode = "command";
@@ -488,17 +400,14 @@ function handleListKey(key: KeyEvent) {
       app.requestRender();
     }
   } else if (key.name === "tab") {
-    const order: (TaskStatus | "all")[] = ["all", "todo", "in-progress", "done"];
-    filterStatus = order[(order.indexOf(filterStatus) + 1) % order.length]!;
+    filterStatus = nextTaskFilter(filterStatus, key.shift);
     reload();
     app.requestRender();
-  } else if (key.name === "g") {
-    // g = go to top
+  } else if (key.name === "g" || key.name === "home") {
     selectedIndex = 0;
     app.requestRender();
-  } else if (key.name === "G") {
-    // G = go to bottom
-    selectedIndex = Math.max(0, tasks.length - 1);
+  } else if (key.name === "G" || key.name === "end") {
+    selectedIndex = clampTaskSelection(tasks.length - 1, tasks.length);
     app.requestRender();
   }
 }
@@ -557,6 +466,10 @@ function handleFormKey(key: KeyEvent) {
     const priorityRaw = formFields.find((f) => f.key === "priority")!.value.trim().toLowerCase();
     const priority: Priority = (["low", "med", "high"].includes(priorityRaw) ? priorityRaw : "med") as Priority;
     const dueDate = formFields.find((f) => f.key === "dueDate")!.value.trim();
+    if (dueDate && !isValidIsoDate(dueDate)) {
+      app.flash("Due date must be a valid YYYY-MM-DD date!");
+      return;
+    }
     const tags = formFields.find((f) => f.key === "tags")!.value.split(",").map((s) => s.trim()).filter(Boolean);
 
     if (mode === "create") {
