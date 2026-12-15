@@ -40,7 +40,6 @@ import {
   recordPost,
   saveRateState,
   selectEngageCandidate,
-  solveChallenge,
   timeAgo,
   type ActivityStatus,
 } from "./social-logic.ts";
@@ -58,14 +57,16 @@ import {
   type SocialEffect,
   type SocialState,
 } from "./social-state.ts";
+import { HeartbeatController, PeriodicPollController } from "./social-heartbeat.ts";
+import { runVerificationFlow } from "./social-verification.ts";
 
 // ── State & Runtime Handles ──
 
 let state: SocialState = createInitialSocialState();
 
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-let tweetInitialTimer: ReturnType<typeof setTimeout> | null = null;
-let tweetAgentTimer: ReturnType<typeof setInterval> | null = null;
+let heartbeatController: HeartbeatController | null = null;
+let tweetPollController: PeriodicPollController | null = null;
+let agentAbortController: AbortController | null = null;
 
 // Dedup sets (repliedCommentIds never evicts to prevent double replies)
 const repliedCommentIds = new Set<string>();
@@ -463,54 +464,14 @@ async function handleVerification(
   client: MoltbookClient,
   verification: { challenge_text: string; verification_code: string },
 ): Promise<boolean> {
-  try {
-    const challenge = verification.challenge_text;
-    if (!challenge || challenge.length > 2000) {
-      log("verify", "invalid challenge", "fail");
-      return false;
-    }
-
-    const parsed = solveChallenge(challenge);
-    if (parsed !== null && Number.isFinite(parsed)) {
-      const answer = parsed.toFixed(2);
-      await client.verify(verification.verification_code, answer);
-      log("verify", `parsed: ${answer}`);
-      return true;
-    }
-
-    const zai = getZai();
-    if (!zai) {
-      log("verify", "parser failed + no ZAI", "fail");
-      return false;
-    }
-    log("verify", "parser missed, trying LLM...", "pending");
-    const raw = await zai.chatCompletion(
-      [
-        {
-          role: "system",
-          content: `Solve obfuscated math word problems. The text has alternating caps and random symbols; ignore formatting.
-STEPS: 1) Decode to plain English 2) Find the numbers (words like "thirty two" = 32) 3) Find the operation (doubles=x2, accelerates by=+, slows by=-, halves=/2) 4) Compute
-Example: "tWeNtY ThReE aCcElErAtEs bY sEvEn" -> 23+7=30.00
-Example: "ThIrTy TwO dOuBlEs" -> 32x2=64.00
-Respond with ONLY the number with 2 decimal places. Nothing else.`,
-        },
-        { role: "user", content: challenge },
-      ],
-      { maxTokens: 30 },
-    );
-    const num = parseFloat(raw.trim().replace(/[^0-9.\-]/g, ""));
-    if (Number.isNaN(num)) {
-      log("verify", `LLM non-numeric: "${raw.trim()}"`, "fail");
-      return false;
-    }
-    const formatted = num.toFixed(2);
-    await client.verify(verification.verification_code, formatted);
-    log("verify", `LLM: ${formatted}`);
-    return true;
-  } catch (err) {
-    log("verify", errMsg(err), "fail");
-    return false;
-  }
+  const zai = getZai();
+  const result = await runVerificationFlow(verification, {
+    verify: (code, answer) => client.verify(code, answer),
+    solveWithLlm: zai ? (messages) => zai.chatCompletion(messages, { maxTokens: 30 }) : undefined,
+    signal: agentAbortController?.signal,
+    onLog: (detail, status) => log("verify", detail, status),
+  });
+  return result.ok;
 }
 
 async function postComment(
@@ -835,25 +796,31 @@ async function postTweet(text: string) {
 }
 
 function startTweetAgent() {
-  if (tweetAgentTimer) return;
-  tweetInitialTimer = setTimeout(() => {
-    tweetInitialTimer = null;
-    generateFromTrends().catch(() => {});
-  }, 2 * 60 * 1000);
-  tweetAgentTimer = setInterval(() => {
-    generateFromTrends().catch(() => {});
-  }, 30 * 60 * 1000);
+  if (tweetPollController?.isRunning()) return;
+  tweetPollController = new PeriodicPollController(
+    {
+      initialDelayMs: 2 * 60 * 1000,
+      intervalMs: 30 * 60 * 1000,
+      maxBackoffMs: 2 * 60 * 60 * 1000,
+    },
+    async () => {
+      await generateFromTrends();
+    },
+    {
+      onError: (err, status) => {
+        const mins = Math.round(status.nextDelayMs / 60_000);
+        log("tweet", `${errMsg(err)} (backoff ${mins}m)`, "fail");
+      },
+    },
+  );
+  tweetPollController.start();
   log("tweet", "agent started - drafts every 30 min", "ok");
 }
 
 function stopTweetAgent() {
-  if (tweetInitialTimer) {
-    clearTimeout(tweetInitialTimer);
-    tweetInitialTimer = null;
-  }
-  if (tweetAgentTimer) {
-    clearInterval(tweetAgentTimer);
-    tweetAgentTimer = null;
+  if (tweetPollController) {
+    tweetPollController.stop();
+    tweetPollController = null;
   }
 }
 
@@ -862,6 +829,7 @@ function stopTweetAgent() {
 function startAgent() {
   const activeAgent = state.activeAgent;
   if (state.isRunning || !activeAgent) return;
+  agentAbortController = new AbortController();
   state = { ...state, isRunning: true };
   log("agent", `started: ${activeAgent.name}`);
   reloadClients();
@@ -875,26 +843,40 @@ function startAgent() {
   syncProfile().catch(() => {});
   startTweetAgent();
 
-  let tick = 0;
-  heartbeatTimer = setInterval(async () => {
-    tick++;
-    await checkHome().catch(() => {});
-    if (tick % INTERVALS.engageEvery === 0) await autoEngage().catch(() => {});
-    if (tick % INTERVALS.postEvery === 0) {
-      await autoPost().catch(() => {});
-      await loadFeed().catch(() => {});
-    }
-    if (tick % INTERVALS.learnEvery === 0) await autoLearnFromEngagement().catch(() => {});
-  }, INTERVALS.heartbeat * 60 * 1000);
+  heartbeatController = new HeartbeatController(
+    {
+      baseIntervalMs: INTERVALS.heartbeat * 60 * 1000,
+      maxBackoffMs: INTERVALS.heartbeat * 60 * 1000 * 6,
+      engageEvery: INTERVALS.engageEvery,
+      postEvery: INTERVALS.postEvery,
+      learnEvery: INTERVALS.learnEvery,
+    },
+    {
+      checkHome: async () => checkHome(),
+      autoEngage: async () => autoEngage(),
+      autoPost: async () => autoPost(),
+      loadFeed: async () => loadFeed(),
+      autoLearn: async () => autoLearnFromEngagement(),
+      onError: (phase, err, status) => {
+        const mins = Math.round(status.nextDelayMs / 60_000);
+        log("agent", `${phase} error: ${errMsg(err)} (backoff ${mins}m)`, "fail");
+      },
+    },
+  );
+  heartbeatController.start();
   app.requestRender();
 }
 
 function stopAgent() {
   if (!state.isRunning) return;
   state = { ...state, isRunning: false, homeData: null };
-  if (heartbeatTimer) {
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
+  if (agentAbortController) {
+    agentAbortController.abort();
+    agentAbortController = null;
+  }
+  if (heartbeatController) {
+    heartbeatController.stop();
+    heartbeatController = null;
   }
   stopTweetAgent();
   log("agent", "stopped");
