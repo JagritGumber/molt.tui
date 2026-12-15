@@ -8,6 +8,7 @@ import { isValidAgentId } from "../agents/personality.ts";
 import { isValidPlaybookSchema, verifyPlaybookSnapshot } from "../agents/playbook-versioning.ts";
 import { parseSessionJsonl } from "../agents/session-recorder.ts";
 import { isValidTaskId } from "../tasks/store.ts";
+import { inspectStoreSizes, type StoreSizeLimits } from "./store-maintenance.ts";
 
 export type DoctorStatus = "pass" | "warn" | "fail";
 export type DoctorCategory = "config" | "storage" | "environment";
@@ -43,6 +44,7 @@ export interface DoctorOptions {
   env?: Record<string, string | undefined>;
   now?: () => Date;
   checkBinary?: (name: string) => boolean;
+  storageLimits?: StoreSizeLimits;
 }
 
 const KNOWN_CONFIG_KEYS = new Set([
@@ -244,7 +246,11 @@ function checkDirectoryJsonFiles(
   }
 }
 
-function checkStorageIntegrity(homeDir: string, checks: DoctorCheck[]): void {
+function checkStorageIntegrity(
+  homeDir: string,
+  checks: DoctorCheck[],
+  storageLimits?: StoreSizeLimits,
+): void {
   if (!existsSync(homeDir)) {
     checks.push({
       id: "storage.home",
@@ -460,6 +466,7 @@ function checkStorageIntegrity(homeDir: string, checks: DoctorCheck[]): void {
         status: "fail",
         path: sessionsDir,
         message: `Corrupt session transcript lines: ${corruptFiles.slice(0, 3).join("; ")}`,
+        hint: "Run 'bun run doctor --compact' to quarantine corrupt lines and recover valid events.",
       });
     } else {
       checks.push({
@@ -534,7 +541,61 @@ function checkStorageIntegrity(homeDir: string, checks: DoctorCheck[]): void {
       status: "warn",
       path: homeDir,
       message: `Found ${orphanTmps.length} orphaned .tmp file(s) from interrupted writes`,
-      hint: "Remove stale .tmp files after verifying target JSON files are intact.",
+      hint: "Run 'bun run doctor --compact' or remove stale .tmp files after verifying target JSON files.",
+    });
+  }
+
+  // Store size thresholds and quarantine backlog inspection
+  const sizeHealth = inspectStoreSizes(homeDir, storageLimits);
+  const totalKb = (sizeHealth.totalBytes / 1024).toFixed(1);
+  if (sizeHealth.totalStatus === "fail") {
+    const offenders = sizeHealth.oversizedFiles
+      .slice(0, 3)
+      .map((f) => `${f.relativePath} (${(f.bytes / 1024).toFixed(1)} KB)`)
+      .join(", ");
+    checks.push({
+      id: "storage.store_sizes",
+      category: "storage",
+      status: "fail",
+      path: homeDir,
+      message: offenders
+        ? `Oversized store files detected: ${offenders} (total ${totalKb} KB)`
+        : `Total store size exceeds limit (${totalKb} KB across ${sizeHealth.fileCount} files)`,
+      hint: "Run 'bun run doctor --compact' to compact JSONL transcripts and reclaim space.",
+    });
+  } else if (sizeHealth.totalStatus === "warn") {
+    const warnList = sizeHealth.warnFiles
+      .slice(0, 3)
+      .map((f) => `${f.relativePath} (${(f.bytes / 1024).toFixed(1)} KB)`)
+      .join(", ");
+    checks.push({
+      id: "storage.store_sizes",
+      category: "storage",
+      status: "warn",
+      path: homeDir,
+      message: warnList
+        ? `Large store files approaching limit: ${warnList} (total ${totalKb} KB)`
+        : `Total store size approaching limit (${totalKb} KB across ${sizeHealth.fileCount} files)`,
+      hint: "Run 'bun run doctor --compact' to compact JSONL transcripts.",
+    });
+  } else {
+    checks.push({
+      id: "storage.store_sizes",
+      category: "storage",
+      status: "pass",
+      path: homeDir,
+      message: `Store sizes within limits (${sizeHealth.fileCount} file${sizeHealth.fileCount === 1 ? "" : "s"}, ${totalKb} KB total)`,
+    });
+  }
+
+  if (sizeHealth.quarantineFileCount > 0) {
+    checks.push({
+      id: "storage.quarantine",
+      category: "storage",
+      status: "warn",
+      path: join(homeDir, "quarantine"),
+      message: `Found ${sizeHealth.quarantineRecordCount} quarantined corrupt record(s) across ${sizeHealth.quarantineFileCount} file(s)`,
+      hint: "Inspect quarantine JSONL files for recovery and delete once resolved.",
     });
   }
 }
@@ -617,7 +678,7 @@ export function runDoctor(options: DoctorOptions = {}): DoctorReport {
   const checks: DoctorCheck[] = [];
 
   checkConfigSchema(homeDir, checks);
-  checkStorageIntegrity(homeDir, checks);
+  checkStorageIntegrity(homeDir, checks, options.storageLimits);
   checkEnvironmentReadiness(options, homeDir, checks);
 
   let pass = 0;
