@@ -31,7 +31,9 @@ export interface Playbook {
   updatedAt: string;
 }
 
-const PLAYBOOK_FILE = join(getConfigDir(), "twitter-playbook.json");
+function getPlaybookFile(): string {
+  return join(getConfigDir(), "twitter-playbook.json");
+}
 
 // Default playbook from research — will be refined by RL
 const DEFAULT_PLAYBOOK: Playbook = {
@@ -132,27 +134,38 @@ const DEFAULT_PLAYBOOK: Playbook = {
 
 export function loadPlaybook(): Playbook {
   ensureDirs();
-  if (existsSync(PLAYBOOK_FILE)) {
+  const playbookFile = getPlaybookFile();
+  if (existsSync(playbookFile)) {
     try {
-      return JSON.parse(readFileSync(PLAYBOOK_FILE, "utf-8")) as Playbook;
-    } catch { /* corrupt — use default */ }
+      const parsed = JSON.parse(readFileSync(playbookFile, "utf-8")) as Playbook;
+      if (parsed && Array.isArray(parsed.patterns) && parsed.patterns.length > 0) {
+        return parsed;
+      }
+    } catch { /* corrupt, fall back to default */ }
   }
-  savePlaybook(DEFAULT_PLAYBOOK);
-  return DEFAULT_PLAYBOOK;
+  const fresh = structuredClone(DEFAULT_PLAYBOOK);
+  savePlaybook(fresh);
+  return fresh;
 }
 
 export function savePlaybook(playbook: Playbook) {
   ensureDirs();
   playbook.updatedAt = new Date().toISOString();
-  writeFileSync(PLAYBOOK_FILE, JSON.stringify(playbook, null, 2));
+  writeFileSync(getPlaybookFile(), JSON.stringify(playbook, null, 2));
 }
 
 // Simple weighted random fallback (no LLM)
 export function pickPatternRandom(playbook: Playbook): TweetPattern {
-  const totalWeight = playbook.patterns.reduce((s, p) => s + p.avgEngagement, 0);
+  if (playbook.patterns.length === 0) {
+    throw new Error("Playbook has no tweet patterns");
+  }
+  const totalWeight = playbook.patterns.reduce((s, p) => s + Math.max(0, p.avgEngagement), 0);
+  if (totalWeight <= 0) {
+    return playbook.patterns[Math.floor(Math.random() * playbook.patterns.length)]!;
+  }
   let r = Math.random() * totalWeight;
   for (const p of playbook.patterns) {
-    r -= p.avgEngagement;
+    r -= Math.max(0, p.avgEngagement);
     if (r <= 0) return p;
   }
   return playbook.patterns[playbook.patterns.length - 1]!;
@@ -187,16 +200,13 @@ ANGLE: [the specific angle/take in one sentence]`;
 // Strip AI-generated signatures that detection tools (Pangram, GPTZero) flag
 export function sanitizeTweet(text: string): string {
   return text
-    .replace(/—/g, "-")           // em dash → regular dash
-    .replace(/–/g, "-")           // en dash → regular dash
-    .replace(/"/g, '"')           // smart quotes → straight
-    .replace(/"/g, '"')
-    .replace(/'/g, "'")
-    .replace(/'/g, "'")
-    .replace(/…/g, "...")         // ellipsis char → three dots
-    .replace(/\|/g, "")           // pipe chars (AI signature)
+    .replace(/[\u2014\u2013]/g, "-")     // em/en dash to regular dash
+    .replace(/[\u201c\u201d]/g, '"')     // curly double quotes to straight
+    .replace(/[\u2018\u2019]/g, "'")     // curly single quotes to straight
+    .replace(/\u2026/g, "...")           // ellipsis char to three dots
+    .replace(/\|/g, "")                  // pipe chars (AI signature)
     .replace(/^\s*["']+|["']+\s*$/g, "") // strip wrapping quotes
-    .replace(/\n{3,}/g, "\n\n")  // collapse triple+ newlines
+    .replace(/\n{3,}/g, "\n\n")          // collapse triple+ newlines
     .trim()
     .slice(0, 280);
 }

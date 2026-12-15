@@ -24,9 +24,12 @@ export interface TrackedTweet {
   score: number;           // computed engagement score
 }
 
-const RL_FILE = join(getConfigDir(), "twitter-rl.json");
-const MEASURE_AFTER_MS = 24 * 60 * 60 * 1000; // 24 hours — engagement stabilizes
-const WEIGHT_DECAY = 0.95; // smoothing — don't overreact to single data points
+function getRlFile(): string {
+  return join(getConfigDir(), "twitter-rl.json");
+}
+
+const MEASURE_AFTER_MS = 24 * 60 * 60 * 1000; // 24 hours so engagement stabilizes
+const WEIGHT_DECAY = 0.95; // smoothing to avoid overreacting to single data points
 const WEIGHT_BOOST = 0.3;  // how much a win boosts the pattern
 const WEIGHT_PENALTY = 0.15; // how much a flop penalizes
 
@@ -34,28 +37,32 @@ const WEIGHT_PENALTY = 0.15; // how much a flop penalizes
 
 export function loadTracked(): TrackedTweet[] {
   ensureDirs();
-  if (existsSync(RL_FILE)) {
-    try { return JSON.parse(readFileSync(RL_FILE, "utf-8")) as TrackedTweet[]; }
-    catch { /* corrupt */ }
+  const rlFile = getRlFile();
+  if (existsSync(rlFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(rlFile, "utf-8"));
+      if (Array.isArray(parsed)) return parsed as TrackedTweet[];
+    } catch { /* corrupt */ }
   }
   return [];
 }
 
 function saveTracked(tweets: TrackedTweet[]) {
+  ensureDirs();
   // Keep last 100 tracked tweets
   if (tweets.length > 100) tweets = tweets.slice(-100);
-  try { writeFileSync(RL_FILE, JSON.stringify(tweets, null, 2)); } catch { /* non-fatal */ }
+  try { writeFileSync(getRlFile(), JSON.stringify(tweets, null, 2)); } catch { /* non-fatal */ }
 }
 
 // ── Track a new tweet ──
 
-export function trackTweet(tweetId: string, pattern: string, content: string) {
+export function trackTweet(tweetId: string, pattern: string, content: string, postedAt = Date.now()) {
   const tweets = loadTracked();
   tweets.push({
     tweetId,
     pattern,
     content,
-    postedAt: Date.now(),
+    postedAt,
     measured: false,
     likes: 0, retweets: 0, replies: 0, impressions: 0, score: 0,
   });
@@ -64,26 +71,38 @@ export function trackTweet(tweetId: string, pattern: string, content: string) {
 
 // ── Measure engagement for tweets older than 24h ──
 
-export function getTweetsToMeasure(): TrackedTweet[] {
+export function getTweetsToMeasure(now = Date.now()): TrackedTweet[] {
   const tweets = loadTracked();
-  const cutoff = Date.now() - MEASURE_AFTER_MS;
+  const cutoff = now - MEASURE_AFTER_MS;
   return tweets.filter(t => !t.measured && t.postedAt < cutoff);
 }
 
 // Update a tweet's metrics after fetching from bird CLI
-export function recordMetrics(tweetId: string, likes: number, retweets: number, replies: number, impressions = 0) {
+export function recordMetrics(
+  tweetId: string,
+  likes: number,
+  retweets: number,
+  replies: number,
+  impressions = 0
+): boolean {
   const tweets = loadTracked();
   const tweet = tweets.find(t => t.tweetId === tweetId);
-  if (!tweet) return;
+  if (!tweet) return false;
 
-  tweet.likes = likes;
-  tweet.retweets = retweets;
-  tweet.replies = replies;
-  tweet.impressions = impressions;
+  const safeLikes = Math.max(0, likes);
+  const safeRetweets = Math.max(0, retweets);
+  const safeReplies = Math.max(0, replies);
+  const safeImpressions = Math.max(0, impressions);
+
+  tweet.likes = safeLikes;
+  tweet.retweets = safeRetweets;
+  tweet.replies = safeReplies;
+  tweet.impressions = safeImpressions;
   // Score: replies worth most (75x in algo), retweets > likes
-  tweet.score = (replies * 5) + (retweets * 3) + likes;
+  tweet.score = (safeReplies * 5) + (safeRetweets * 3) + safeLikes;
   tweet.measured = true;
   saveTracked(tweets);
+  return true;
 }
 
 // ── Update pattern weights based on measured tweets ──
@@ -143,11 +162,25 @@ export function parseTweetId(birdOutput: string): string | null {
   return match?.[1] || null;
 }
 
-// ── Parse engagement from bird read output ──
-// bird read output includes lines like: "likes: 42  retweets: 5  replies: 3"
+function extractMetric(text: string, wordPattern: string, symbolPattern: string): number {
+  const combined = `${wordPattern}|${symbolPattern}`;
+  const colonLabelFirst = new RegExp(`(?:${combined})\\s*[:=]\\s*([\\d,]+)`, "i");
+  const symbolFirst = new RegExp(`(?:${symbolPattern})[ \\t]?([\\d,]+)`, "i");
+  const valueFirst = new RegExp(`([\\d,]+)[ \\t]?(?:${combined})`, "i");
+  const raw =
+    text.match(colonLabelFirst)?.[1] ??
+    text.match(symbolFirst)?.[1] ??
+    text.match(valueFirst)?.[1];
+  if (!raw) return 0;
+  const parsed = parseInt(raw.replace(/,/g, ""), 10);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+// Parse engagement from bird read output.
+// Supports both "likes: 42  retweets: 5  replies: 3" and "42 likes  5 RT  3 replies".
 export function parseEngagement(birdOutput: string): { likes: number; retweets: number; replies: number } {
-  const likes = parseInt(birdOutput.match(/(\d+)\s*(?:likes?|♡)/i)?.[1] || "0");
-  const retweets = parseInt(birdOutput.match(/(\d+)\s*(?:retweets?|🔁|RT)/i)?.[1] || "0");
-  const replies = parseInt(birdOutput.match(/(\d+)\s*(?:replies?|💬)/i)?.[1] || "0");
+  const likes = extractMetric(birdOutput, "\\blikes?\\b", "♡|❤");
+  const retweets = extractMetric(birdOutput, "\\bretweets?\\b|\\breposts?\\b|\\bRT\\b", "🔁");
+  const replies = extractMetric(birdOutput, "\\breplies\\b|\\breply\\b", "💬");
   return { likes, retweets, replies };
 }
