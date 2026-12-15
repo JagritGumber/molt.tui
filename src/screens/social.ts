@@ -2,7 +2,31 @@
 // Agent posts, comments, upvotes autonomously. User monitors, corrects, teaches.
 
 import { app, type Screen } from "../tui/app.ts";
-import { cursor, fg, bg, style, write, getTermSize, stripAnsi, visibleLength, termWidth } from "../tui/ansi.ts";
+import { cursor, fg, bg, style, write, getTermSize, visibleLength } from "../tui/ansi.ts";
+import {
+  clipToColumns,
+  computeKarmaDelta,
+  evictOldest,
+  formatActivityDetail,
+  formatActivityTag,
+  formatErrorMessage,
+  getAuthorName,
+  isCommentAllowed,
+  isPostAllowed,
+  isPostRelevant,
+  loadRateState,
+  matchTopicSubmolts,
+  pickNextTopic,
+  RATE_LIMIT_DEFAULTS,
+  recordComment,
+  recordPost,
+  saveRateState,
+  selectEngageCandidate,
+  solveChallenge,
+  timeAgo,
+  type ActivityEntry,
+  type AgentStats,
+} from "./social-logic.ts";
 import { drawHR, getSpinnerFrame } from "../tui/components.ts";
 import { listAgents, type AgentPersonality } from "../agents/personality.ts";
 import { loadConfig, getConfigDir, ensureDirs, type Config } from "../utils/config.ts";
@@ -26,12 +50,6 @@ let agents: AgentPersonality[] = [];
 let activeAgent: AgentPersonality | null = null;
 let agentSelectIdx = 0;
 
-interface ActivityEntry {
-  time: string;
-  action: string;
-  detail: string;
-  status: "ok" | "fail" | "pending";
-}
 let activityLog: ActivityEntry[] = [];
 let activityScroll = 0;
 
@@ -80,14 +98,6 @@ const MAX_RECENT_TOPICS = 10;
 let lastProfileSyncedAgentId: string | null = null;
 
 // #9 Engagement analytics
-interface AgentStats {
-  postsCreated: number;
-  commentsWritten: number;
-  upvotesGiven: number;
-  repliesSent: number;
-  followsMade: number;
-  karmaHistory: Array<{ time: string; karma: number }>;
-}
 let stats: AgentStats = { postsCreated: 0, commentsWritten: 0, upvotesGiven: 0, repliesSent: 0, followsMade: 0, karmaHistory: [] };
 
 // #10 Post approval mode
@@ -111,43 +121,16 @@ let tweetAgentTimer: ReturnType<typeof setInterval> | null = null;
 let rawThoughtMode = false;
 let rawThoughtInput = "";
 
-function evictOldest(set: Set<string>, max: number, keepLast: number) {
-  if (set.size > max) {
-    const arr = [...set];
-    set.clear();
-    for (const id of arr.slice(-keepLast)) set.add(id);
-  }
-}
-
-// Cached clients — invalidated on agent switch or explicit reload
+// Cached clients - invalidated on agent switch or explicit reload
 let cachedConfig: Config | null = null;
 let cachedClient: MoltbookClient | null = null;
 let cachedZai: ZaiClient | null = null;
 
-// Cached topics for isRelevant — invalidated on agent switch
+// Cached topics for isRelevant - invalidated on agent switch
 let cachedTopics: string[] = [];
 let cachedTopicsAgentId: string | null = null;
 
 // ── Helpers ──
-
-type WithAuthor = { author?: { name?: string } | string; author_name?: string };
-
-function getAuthorName(obj: WithAuthor): string {
-  if (typeof obj?.author === "object" && obj.author?.name) return obj.author.name;
-  if (obj?.author_name) return obj.author_name;
-  if (typeof obj?.author === "string") return obj.author;
-  return "unknown";
-}
-
-function timeAgo(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "now";
-  if (mins < 60) return `${mins}m`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
-  return `${Math.floor(hrs / 24)}d`;
-}
 
 function isRelevant(post: MoltbookPost): boolean {
   if (!activeAgent) return false;
@@ -155,42 +138,24 @@ function isRelevant(post: MoltbookPost): boolean {
     cachedTopics = activeAgent.topics.map(t => t.toLowerCase());
     cachedTopicsAgentId = activeAgent.id;
   }
-  const text = `${post.title || ""} ${post.content || ""}`.toLowerCase();
-  return cachedTopics.some(t => text.includes(t));
+  return isPostRelevant(post, cachedTopics);
 }
 
 function writeClipped(text: string, maxCol: number, startCol: number) {
   const avail = maxCol - startCol;
   if (avail <= 0) return;
-  const visible = stripAnsi(text);
-  const vw = termWidth(visible);
-  if (vw <= avail) {
-    write(text + " ".repeat(avail - vw) + style.reset);
-  } else {
-    // Truncate by terminal columns, not JS length
-    let cols = 0;
-    let end = 0;
-    for (let i = 0; i < visible.length; ) {
-      const cp = visible.codePointAt(i)!;
-      const cw = cp < 0x7F ? 1 : termWidth(String.fromCodePoint(cp));
-      if (cols + cw > avail) break;
-      cols += cw;
-      i += cp > 0xFFFF ? 2 : 1;
-      end = i;
-    }
-    write(visible.slice(0, end) + " ".repeat(avail - cols) + style.reset);
-  }
+  write(clipToColumns(text, avail));
 }
 
 function errMsg(err: unknown): string {
-  return (err instanceof Error ? err.message : String(err)).slice(0, 50) || "failed";
+  return formatErrorMessage(err);
 }
 
 function log(action: string, detail: string, status: ActivityEntry["status"] = "ok") {
   activityLog.unshift({
     time: new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit" }),
     action,
-    detail: detail.replace(/[\n\r]/g, " ").slice(0, 80),
+    detail: formatActivityDetail(detail),
     status,
   });
   if (activityLog.length > 100) activityLog.length = 100;
@@ -321,12 +286,7 @@ async function autoSubscribe(client: MoltbookClient) {
   try {
     const result = await client.getSubmolts();
     const submolts: Array<{ name: string; description?: string }> = result?.submolts || result?.data || [];
-    const topicRegexes = cachedTopics.map(t => new RegExp(`\\b${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`));
-    const toSubscribe = submolts.filter(sub => {
-      if (subscribedSubmolts.has(sub.name)) return false;
-      const desc = ` ${sub.name} ${sub.description || ""} `.toLowerCase();
-      return topicRegexes.some(re => re.test(desc));
-    });
+    const toSubscribe = matchTopicSubmolts(submolts, cachedTopics, subscribedSubmolts);
     await Promise.allSettled(
       toSubscribe.map(sub => client.subscribe(sub.name).then(() => {
         subscribedSubmolts.add(sub.name);
@@ -434,16 +394,8 @@ async function autoPost() {
   try {
     log("post", "generating...", "pending");
 
-    // #6 Post variety — pick a topic avoiding recent ones
-    let topicHint: string | undefined;
-    if (activeAgent && activeAgent.topics.length > 1) {
-      const available = activeAgent.topics.filter(t =>
-        !recentPostTopics.some(r => r.toLowerCase() === t.toLowerCase())
-      );
-      if (available.length > 0) {
-        topicHint = available[Math.floor(Math.random() * available.length)];
-      }
-    }
+    // #6 Post variety - pick a topic avoiding recent ones
+    const topicHint = activeAgent ? pickNextTopic(activeAgent.topics, recentPostTopics) : undefined;
 
     const content = await zai.generatePost(persona, topicHint);
     const title = await zai.generatePostTitle(content);
@@ -493,96 +445,7 @@ async function publishPost(client: MoltbookClient, title: string, content: strin
 }
 
 // ── Verification Solver ──
-// Deterministic parser first (no LLM hallucination), LLM fallback with improved prompt
-
-// Pre-compiled fuzzy patterns — fixes shattered number words from obfuscation
-const FUZZY_NUMS: Array<[RegExp, string]> = [
-    [/\bze\s*r\s*o\b/g, "zero"], [/\bo\s*n\s*e\b/g, "one"], [/\btw\s*o\b/g, "two"],
-    [/\bth\s*r\s*e+\b/g, "three"], [/\bfo\s*u?\s*r\b/g, "four"], [/\bfi\s*v\s*e?\b/g, "five"],
-    [/\bsi\s*x\b/g, "six"], [/\bse\s*v\s*e?\s*n\b/g, "seven"], [/\bei\s*g?\s*h?\s*t\b/g, "eight"],
-    [/\bn\s*i\s*n\s*e?\b/g, "nine"], [/\bte\s*n\b/g, "ten"], [/\bel\s*e\s*v\s*e?\s*n\b/g, "eleven"],
-    [/\btw\s*e\s*l\s*v\s*e?\b/g, "twelve"], [/\bthi\s*r\s*t\s*e+\s*n\b/g, "thirteen"],
-    [/\bfo\s*u?\s*r\s*t\s*e+\s*n\b/g, "fourteen"], [/\bfi\s*f\s*t\s*e+\s*n\b/g, "fifteen"],
-    [/\bsi\s*x\s*t\s*e+\s*n\b/g, "sixteen"], [/\bse\s*v\s*e?\s*n\s*t\s*e+\s*n\b/g, "seventeen"],
-    [/\bei\s*g?\s*h?\s*t\s*e+\s*n\b/g, "eighteen"], [/\bni\s*n\s*e?\s*t\s*e+\s*n\b/g, "nineteen"],
-    [/\btw\s*e\s*n+\s*t\s*y+\b/g, "twenty"], [/\bth\s*i\s*r\s*t\s*y+\b/g, "thirty"],
-    [/\bfo\s*r\s*t\s*y+\b/g, "forty"], [/\bfi\s*f\s*t\s*y+\b/g, "fifty"],
-    [/\bsi\s*x\s*t\s*y+\b/g, "sixty"], [/\bse\s*v\s*e?\s*n\s*t\s*y+\b/g, "seventy"],
-    [/\bei\s*g?\s*h?\s*t\s*y+\b/g, "eighty"], [/\bni\s*n\s*e?\s*t\s*y+\b/g, "ninety"],
-    [/\bhu\s*n\s*d\s*r\s*e?\s*d\b/g, "hundred"], [/\bth\s*o\s*u\s*s\s*a\s*n\s*d\b/g, "thousand"],
-    [/\bdo\s*u?\s*b\s*l\s*e?\s*s?\b/g, "doubles"], [/\btri\s*p\s*l\s*e?\s*s?\b/g, "triples"],
-    [/\bha\s*l\s*v\s*e?\s*s?\b/g, "halves"], [/\btwi\s*c\s*e?\b/g, "twice"],
-    [/\bac\s*c?\s*e\s*l\s*e?\s*r\s*a\s*t\s*e?\s*s?\b/g, "accelerates"],
-    [/\bsl\s*o\s*w\s*s?\b/g, "slows"], [/\bsp\s*e+\s*d\b/g, "speed"],
-    [/\bve\s*l\s*[ao]?\s*[wc]?\s*i?\s*t\s*[ye]+\b/g, "velocity"],
-    [/\bfo\s*r\s*c\s*e?\s*[is]?\b/g, "force"], [/\bto\s*t\s*a?\s*l\b/g, "total"],
-  [/\bne\s*w\b/g, "new"],
-];
-
-function deobfuscate(text: string): string {
-  let clean = text
-    .replace(/[^a-zA-Z0-9\s]/g, "")
-    .replace(/\s+/g, " ")
-    .toLowerCase()
-    .trim();
-  for (const [pat, replacement] of FUZZY_NUMS) {
-    clean = clean.replace(pat, replacement);
-  }
-  return clean.replace(/\s+/g, " ").trim();
-}
-
-const WORD_NUMS: Record<string, number> = {
-  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
-  eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
-  fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
-  nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60,
-  seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000,
-};
-
-function parseWordNumber(text: string): number | null {
-  const digitMatch = text.match(/\b(\d+(?:\.\d+)?)\b/);
-  if (digitMatch) return parseFloat(digitMatch[1]!);
-  const words = text.split(/\s+/);
-  let total = 0, current = 0, found = false;
-  for (const w of words) {
-    const val = WORD_NUMS[w];
-    if (val === undefined) continue;
-    found = true;
-    if (val === 100) current = (current || 1) * 100;
-    else if (val === 1000) { current = (current || 1) * 1000; total += current; current = 0; }
-    else if (val >= 20) current += val;
-    else current += val;
-  }
-  total += current;
-  return found ? total : null;
-}
-
-function solveChallenge(text: string): number | null {
-  const clean = deobfuscate(text);
-  const numbers: number[] = [];
-  const numWords = Object.keys(WORD_NUMS).join("|");
-  const re = new RegExp(`\\b(?:(?:${numWords}|\\d+)\\s*)+\\b`, "g");
-  let m;
-  while ((m = re.exec(clean)) !== null) {
-    const n = parseWordNumber(m[0]);
-    if (n !== null && n > 0) numbers.push(n);
-  }
-  if (numbers.length < 1) return null;
-
-  if (/doubles?\b|twice/.test(clean)) return numbers[0]! * 2;
-  if (/triples?\b/.test(clean)) return numbers[0]! * 3;
-  if (/halves?\b|half/.test(clean)) return numbers[0]! / 2;
-
-  if (numbers.length >= 2) {
-    const [a, b] = [numbers[0]!, numbers[1]!];
-    if (/accelerat|increas|add|plus|more|gain|speed.*up|fast/.test(clean)) return a + b;
-    if (/slow|decreas|subtract|minus|less|reduc|lose|drop/.test(clean)) return a - b;
-    if (/multipli|times|product/.test(clean)) return a * b;
-    if (/divid|split|share/.test(clean)) return b !== 0 ? a / b : null;
-    if (/total|new|result|final|combined/.test(clean)) return a + b;
-  }
-  return null;
-}
+// Deterministic parser in social-logic.ts first, LLM fallback with step-by-step prompt
 
 async function handleVerification(client: MoltbookClient, verification: { challenge_text: string; verification_code: string }): Promise<boolean> {
   try {
@@ -650,16 +513,8 @@ async function autoEngage() {
     const posts: MoltbookPost[] = feed?.posts || feed?.data || [];
     if (posts.length === 0) return;
 
-    const candidates = posts.filter((p) => !engagedPostIds.has(p.id));
-    if (candidates.length === 0) return;
-
-    // #4 Prefer relevant posts — sort relevant to front, then pick from top 5
-    const sorted = [...candidates].sort((a, b) => {
-      const aRel = isRelevant(a) ? 1 : 0;
-      const bRel = isRelevant(b) ? 1 : 0;
-      return bRel - aRel;
-    });
-    const post = sorted[Math.floor(Math.random() * Math.min(5, sorted.length))]!;
+    const post = selectEngageCandidate(posts, engagedPostIds, cachedTopics);
+    if (!post) return;
 
     engagedPostIds.add(post.id);
     evictOldest(engagedPostIds, 200, 100);
@@ -923,62 +778,23 @@ const INTERVALS = {
   learnEvery: 3,  // every N heartbeats (30 min) — analyze post performance
 };
 
-// Persistent rate limit state — survives restarts
-// Stored in ~/.moltui/ratelimit.json so the bot can't accidentally spam after restart
-
-interface RateLimitState {
-  date: string;           // YYYY-MM-DD — resets daily counters
-  commentCount: number;   // comments today
-  lastCommentMs: number;  // epoch ms of last comment
-  lastPostMs: number;     // epoch ms of last post
-}
-
-const RATE_FILE = join(getConfigDir(), "ratelimit.json");
-const COMMENT_COOLDOWN_MS = 22_000; // 22s (2s margin over 20s Moltbook limit)
-const POST_COOLDOWN_MS = 35 * 60 * 1000; // 35 min (5 min margin over 30 min limit)
-const MAX_DAILY_COMMENTS = 45; // 5 under 50 Moltbook limit
-
-function loadRateState(): RateLimitState {
-  ensureDirs();
-  const today = new Date().toISOString().slice(0, 10);
-  if (existsSync(RATE_FILE)) {
-    try {
-      const s = JSON.parse(readFileSync(RATE_FILE, "utf-8")) as RateLimitState;
-      if (s.date === today) return s;
-      // New day — reset counters, keep timestamps
-      return { date: today, commentCount: 0, lastCommentMs: s.lastCommentMs, lastPostMs: s.lastPostMs };
-    } catch { /* corrupt file — reset */ }
-  }
-  return { date: today, commentCount: 0, lastCommentMs: 0, lastPostMs: 0 };
-}
-
-function saveRateState(s: RateLimitState) {
-  try { writeFileSync(RATE_FILE, JSON.stringify(s)); } catch { /* non-fatal */ }
-}
+const COMMENT_COOLDOWN_MS = RATE_LIMIT_DEFAULTS.commentCooldownMs;
+const MAX_DAILY_COMMENTS = RATE_LIMIT_DEFAULTS.maxDailyComments;
 
 function canComment(): boolean {
-  const s = loadRateState();
-  if (s.commentCount >= MAX_DAILY_COMMENTS) return false;
-  if (Date.now() - s.lastCommentMs < COMMENT_COOLDOWN_MS) return false;
-  return true;
+  return isCommentAllowed(loadRateState());
 }
 
 function markCommented() {
-  const s = loadRateState();
-  s.commentCount++;
-  s.lastCommentMs = Date.now();
-  saveRateState(s);
+  saveRateState(recordComment(loadRateState()));
 }
 
 function canPost(): boolean {
-  const s = loadRateState();
-  return Date.now() - s.lastPostMs >= POST_COOLDOWN_MS;
+  return isPostAllowed(loadRateState());
 }
 
 function markPosted() {
-  const s = loadRateState();
-  s.lastPostMs = Date.now();
-  saveRateState(s);
+  saveRateState(recordPost(loadRateState()));
 }
 
 function delay(ms: number): Promise<void> {
@@ -1092,9 +908,7 @@ function renderLeft(w: number, maxRows: number) {
   // #9 Quick stats bar
   if (stats.postsCreated + stats.commentsWritten + stats.upvotesGiven > 0) {
     cursor.to(row, 2);
-    const karmaDelta = stats.karmaHistory.length >= 2
-      ? stats.karmaHistory[stats.karmaHistory.length - 1]!.karma - stats.karmaHistory[0]!.karma
-      : 0;
+    const karmaDelta = computeKarmaDelta(stats.karmaHistory);
     const deltaStr = karmaDelta > 0 ? `${fg.brightGreen}+${karmaDelta}` : karmaDelta < 0 ? `${fg.brightRed}${karmaDelta}` : "";
     writeClipped(`${fg.gray}📊 ${stats.postsCreated}p ${stats.commentsWritten}c ${stats.upvotesGiven}↑ ${stats.repliesSent}r ${stats.followsMade}f${deltaStr ? ` ${deltaStr}${fg.gray}Δ` : ""}`, maxCol, 2);
     row++;
@@ -1339,14 +1153,9 @@ function renderRight(startCol: number, w: number, maxRows: number) {
     const entry = activityLog[idx]!;
     // ASCII icons — Unicode ✓/✗/◑ are ambiguous-width and overflow in some terminals
     const icon = entry.status === "ok" ? `${fg.brightGreen}+` : entry.status === "fail" ? `${fg.brightRed}!` : `${fg.brightYellow}~`;
-    const TAG: Record<string, string> = {
-      post: "P", reply: "R", comment: "C", upvote: "U", engage: "E",
-      home: "H", agent: "A", verify: "V", feed: "F", posts: "P",
-      learn: "L", follow: "F", sub: "S", dm: "D", profile: "B", stats: "X",
-    };
     const color = ACTION_COLORS[entry.action] || fg.gray;
-    const tag = TAG[entry.action] || entry.action[0]?.toUpperCase() || "?";
-    const detail = entry.detail.slice(0, w - 13);
+    const tag = formatActivityTag(entry.action);
+    const detail = entry.detail.slice(0, Math.max(0, w - 13));
     writeClipped(` ${fg.gray}${entry.time}${icon}${color}[${tag}]${style.reset} ${fg.white}${detail}`, maxCol, startCol);
   }
 }
