@@ -72,11 +72,13 @@ class Engine:
         scorer=None,
         media_picker: Optional[Callable[[dict], str]] = None,
         state_dir: Optional[Path] = None,
+        recorder=None,
     ):
         self.dry_run = dry_run
         self.cdp_port = cdp_port
         self.cdp_host = cdp_host
         self._state_dir = Path(state_dir) if state_dir is not None else None
+        self.recorder = recorder
         self.scheduler = scheduler or Scheduler(dry_run=dry_run)
         self.feeder = feeder or SignalFeeder(
             signals_file=self._state_dir / "x-signals.json" if self._state_dir else None,
@@ -106,6 +108,14 @@ class Engine:
 
     def _append_log(self, event: dict):
         _append_log(event, log_file=self._scheduler_log())
+        if self.recorder is not None:
+            event_type = str(event.get("type", "engine_event"))
+            kind = (
+                "error"
+                if event_type.endswith("_error") or event_type.endswith("_failed")
+                else "agent_action"
+            )
+            self.recorder.record(kind, "engine", event_type, dict(event))
 
     def _pick_media(self, draft: dict) -> str:
         if self._media_picker is not None:
