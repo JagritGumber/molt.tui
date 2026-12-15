@@ -140,34 +140,42 @@ export function visibleLength(str: string): number {
 
 // Pad/truncate to exact visible width (terminal columns)
 export function fitWidth(str: string, width: number): string {
+  if (width <= 0) return "";
   const vw = visibleLength(str);
   if (vw > width) {
-    // Truncate - need to be careful with ANSI codes
+    if (width === 1) return "…" + style.reset;
+    // Truncate while preserving ANSI sequences
     let count = 0;
     let i = 0;
     const chars = [...str];
     let result = "";
     while (i < chars.length && count < width - 1) {
       if (chars[i] === "\x1b") {
-        // Skip ANSI sequence
-        let seq = "";
-        while (i < chars.length && !/[a-zA-Z]/.test(chars[i]!)) {
-          seq += chars[i];
-          i++;
-        }
-        seq += chars[i] || "";
+        let seq = chars[i]!;
         i++;
+        if (i < chars.length && chars[i] === "[") {
+          seq += chars[i]!;
+          i++;
+          while (i < chars.length && !/[a-zA-Z]/.test(chars[i]!)) {
+            seq += chars[i]!;
+            i++;
+          }
+          if (i < chars.length) {
+            seq += chars[i]!;
+            i++;
+          }
+        }
         result += seq;
       } else {
-        const cp = chars[i]!.codePointAt(0)!;
-        const cw = cp < 0x7F ? 1 : (termWidth(chars[i]!));
+        const cw = termWidth(chars[i]!);
         if (count + cw > width - 1) break;
         result += chars[i];
         count += cw;
         i++;
       }
     }
-    return result + "…" + style.reset;
+    const pad = Math.max(0, width - (count + 1));
+    return result + "…" + " ".repeat(pad) + style.reset;
   }
   return str + " ".repeat(width - vw);
 }

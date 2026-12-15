@@ -42,17 +42,25 @@ export function stopInput() {
 
 function onData(data: string) {
   if (!currentHandler) return;
-
-  // Parse each character/sequence
-  let i = 0;
-  while (i < data.length) {
-    const key = parseKey(data, i);
-    i += key.raw.length;
+  for (const key of parseInputChunk(data)) {
     currentHandler(key);
   }
 }
 
-function parseKey(data: string, offset: number): KeyEvent {
+export function parseInputChunk(data: string): KeyEvent[] {
+  const events: KeyEvent[] = [];
+  let i = 0;
+  while (i < data.length) {
+    const key = parseKey(data, i);
+    i += Math.max(1, key.raw.length);
+    events.push(key);
+  }
+  return events;
+}
+
+const CSI_RE = /^\x1b\[[0-9;?]*[ -/]*[@-~]/;
+
+export function parseKey(data: string, offset: number): KeyEvent {
   const ch = data[offset]!;
   const rest = data.slice(offset);
 
@@ -68,18 +76,25 @@ function parseKey(data: string, offset: number): KeyEvent {
   if (ch === "\x7f" || ch === "\b") return { name: "backspace", ctrl: false, shift: false, alt: false, raw: ch };
   // Escape sequences
   if (ch === "\x1b") {
-    if (rest.startsWith("\x1b[A")) return { name: "up", ctrl: false, shift: false, alt: false, raw: "\x1b[A" };
-    if (rest.startsWith("\x1b[B")) return { name: "down", ctrl: false, shift: false, alt: false, raw: "\x1b[B" };
-    if (rest.startsWith("\x1b[C")) return { name: "right", ctrl: false, shift: false, alt: false, raw: "\x1b[C" };
-    if (rest.startsWith("\x1b[D")) return { name: "left", ctrl: false, shift: false, alt: false, raw: "\x1b[D" };
-    if (rest.startsWith("\x1b[H")) return { name: "home", ctrl: false, shift: false, alt: false, raw: "\x1b[H" };
-    if (rest.startsWith("\x1b[F")) return { name: "end", ctrl: false, shift: false, alt: false, raw: "\x1b[F" };
+    if (rest.startsWith("\x1b[A") || rest.startsWith("\x1bOA")) return { name: "up", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 3) };
+    if (rest.startsWith("\x1b[B") || rest.startsWith("\x1bOB")) return { name: "down", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 3) };
+    if (rest.startsWith("\x1b[C") || rest.startsWith("\x1bOC")) return { name: "right", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 3) };
+    if (rest.startsWith("\x1b[D") || rest.startsWith("\x1bOD")) return { name: "left", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 3) };
+    if (rest.startsWith("\x1b[H") || rest.startsWith("\x1bOH")) return { name: "home", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 3) };
+    if (rest.startsWith("\x1b[F") || rest.startsWith("\x1bOF")) return { name: "end", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 3) };
+    if (rest.startsWith("\x1b[1~") || rest.startsWith("\x1b[7~")) return { name: "home", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 4) };
+    if (rest.startsWith("\x1b[4~") || rest.startsWith("\x1b[8~")) return { name: "end", ctrl: false, shift: false, alt: false, raw: rest.slice(0, 4) };
     if (rest.startsWith("\x1b[3~")) return { name: "delete", ctrl: false, shift: false, alt: false, raw: "\x1b[3~" };
     if (rest.startsWith("\x1b[5~")) return { name: "pageup", ctrl: false, shift: false, alt: false, raw: "\x1b[5~" };
     if (rest.startsWith("\x1b[6~")) return { name: "pagedown", ctrl: false, shift: false, alt: false, raw: "\x1b[6~" };
     // Shift+Tab
     if (rest.startsWith("\x1b[Z")) return { name: "tab", ctrl: false, shift: true, alt: false, raw: "\x1b[Z" };
-    // Just escape
+    // Consume unrecognized CSI sequences (e.g. mouse reports, modified keys) without leaking chars
+    const csi = rest.match(CSI_RE);
+    if (csi) {
+      return { name: "unknown", ctrl: false, shift: false, alt: false, raw: csi[0] };
+    }
+    // Plain escape
     return { name: "escape", ctrl: false, shift: false, alt: false, raw: ch };
   }
   // Ctrl+letter
