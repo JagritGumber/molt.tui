@@ -1,10 +1,13 @@
 """Centralized config and paths for the X agent."""
 
 import json
+import os
+import tempfile
 from pathlib import Path
 
-HOME = Path.home() / ".moltui"
-HOME.mkdir(exist_ok=True)
+_env_home = os.environ.get("MOLTUI_HOME", "").strip()
+HOME = Path(_env_home) if _env_home else Path.home() / ".moltui"
+HOME.mkdir(parents=True, exist_ok=True)
 
 # ── File paths ──
 CONFIG_FILE = HOME / "config.json"
@@ -22,13 +25,29 @@ ZAI_URL = "https://api.z.ai/api/paas/v4/chat/completions"
 
 
 def load_json(path: Path, default=None):
-    if path.exists():
-        return json.loads(path.read_text())
-    return default if default is not None else {}
+    fallback = default if default is not None else {}
+    if not path.exists():
+        return fallback
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return fallback
 
 
 def save_json(path: Path, data):
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, indent=2, ensure_ascii=False)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            tmp_file.write(payload)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def get_zai_key() -> str:

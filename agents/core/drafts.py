@@ -123,13 +123,25 @@ class DraftGenerator:
         prompt = CRITIQUE_PROMPT.format(tweets=tweets_text)
 
         result = await self.llm.generate_json(prompt, max_tokens=1000, temperature=0.4)
-        if result and "scores" in result:
+        raw_scores = result.get("scores") if isinstance(result, dict) else None
+        if isinstance(raw_scores, list) and len(raw_scores) > 0:
             scored = []
-            for i, s in enumerate(result["scores"][:len(drafts)]):
-                d = {**drafts[i]}
-                d["overall"] = max(0, min(10, float(s.get("overall", 5))))
-                d["critique_reason"] = s.get("reason", "")
-                scored.append(d)
+            for i, draft in enumerate(drafts):
+                s = raw_scores[i] if i < len(raw_scores) and isinstance(raw_scores[i], dict) else None
+                parsed_score = None
+                if s is not None:
+                    try:
+                        parsed_score = float(s.get("overall"))
+                    except (TypeError, ValueError):
+                        parsed_score = None
+                if parsed_score is not None:
+                    d = {**draft}
+                    d["overall"] = max(0.0, min(10.0, parsed_score))
+                    d["critique_reason"] = str(s.get("reason", ""))
+                    scored.append(d)
+                else:
+                    q = self.scorer.score(draft)
+                    scored.append({**draft, "overall": q["overall"], "critique_reason": f"heuristic: flags={q['flags']}"})
             return scored
 
         # Fallback: heuristic

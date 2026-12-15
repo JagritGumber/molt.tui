@@ -1,6 +1,7 @@
 """Signal Feeder — aggregates signals from HN, RSS feeds, and X artifacts."""
 
 import hashlib
+import html
 import json
 import re
 import time
@@ -19,17 +20,17 @@ RSS_FEEDS = {
 
 # ── Tag inference patterns ──
 TAG_PATTERNS = {
-    "agents": r"\bagent|agentic|autonomous\b",
-    "llm": r"\bllm|language model|gpt|claude|gemini\b",
-    "video": r"\bvideo|clip|stream\b",
-    "research": r"\bresearch|paper|arxiv|findings\b",
-    "demo": r"\bdemo|showcase|prototype|proof\b",
-    "infra": r"\binfra|infrastructure|deploy|kubernetes|docker\b",
-    "rust": r"\brust|cargo|crate\b",
-    "open-source": r"\bopen.?source|oss|github|apache|mit license\b",
-    "ai-models": r"\bmodel|fine.?tun|train|weights|checkpoint\b",
-    "tools": r"\btool|sdk|cli|framework|library\b",
-    "performance": r"\bperformance|benchmark|latency|throughput|speed\b",
+    "agents": r"\b(?:agents?|agentic|autonomous)\b",
+    "llm": r"\b(?:llms?|language models?|gpt|claude|gemini)\b",
+    "video": r"\b(?:videos?|clips?|streams?)\b",
+    "research": r"\b(?:research|papers?|arxiv|findings)\b",
+    "demo": r"\b(?:demos?|showcase|prototypes?|proof)\b",
+    "infra": r"\b(?:infra|infrastructure|deploy|kubernetes|docker)\b",
+    "rust": r"\b(?:rust|cargo|crates?)\b",
+    "open-source": r"\b(?:open.?source|oss|github|apache|mit license)\b",
+    "ai-models": r"\b(?:models?|fine.?tun\w*|train\w*|weights|checkpoints?)\b",
+    "tools": r"\b(?:tools?|sdks?|cli|frameworks?|library|libraries)\b",
+    "performance": r"\b(?:performance|benchmarks?|latency|throughput|speed)\b",
 }
 
 
@@ -79,9 +80,10 @@ def _parse_rss_items(xml: str, source: str) -> list[dict]:
                      re.search(r"<link[^>]*>(.*?)</link>", match, re.DOTALL)
             title = (title_m.group(1) if title_m else "").strip()
             title = re.sub(r"<!\[CDATA\[|\]\]>", "", title).strip()
+            title = html.unescape(title)
             url = ""
             if link_m:
-                url = link_m.group(1).strip()
+                url = html.unescape(link_m.group(1).strip())
             if title:
                 text = title
                 desc_m = re.search(
@@ -89,9 +91,11 @@ def _parse_rss_items(xml: str, source: str) -> list[dict]:
                     match, re.DOTALL,
                 )
                 if desc_m:
-                    desc = re.sub(r"<[^>]+>", "", desc_m.group(1))
-                    desc = re.sub(r"<!\[CDATA\[|\]\]>", "", desc).strip()
-                    text = f"{title}. {desc[:500]}"
+                    desc = re.sub(r"<!\[CDATA\[|\]\]>", "", desc_m.group(1))
+                    desc = re.sub(r"<[^>]+>", " ", desc)
+                    desc = re.sub(r"\s+", " ", html.unescape(desc)).strip()
+                    if desc:
+                        text = f"{title}. {desc[:500]}"
 
                 items.append({
                     "id": _sig_id(source, title),
@@ -125,16 +129,18 @@ class SignalFeeder:
                 title = hit.get("title", "")
                 if not title:
                     continue
-                ts = hit.get("created_at_i", int(now))
-                text = f"{title}. {hit.get('story_text', '')[:500]}"
+                ts = hit.get("created_at_i") or int(now)
+                story_text = (hit.get("story_text") or "")[:500]
+                text = f"{title}. {story_text}" if story_text else title
+                item_url = hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"
                 signals.append({
                     "id": _sig_id("hacker-news", title),
                     "source": "hacker-news",
                     "source_type": "news",
-                    "author": hit.get("author", ""),
+                    "author": hit.get("author") or "",
                     "title": title[:220],
                     "text": text[:1400],
-                    "url": hit.get("url", f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"),
+                    "url": item_url,
                     "timestamp": ts,
                     "freshness_hours": round((now - ts) / 3600, 1),
                     "tags": _infer_tags(text),
