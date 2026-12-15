@@ -1,9 +1,10 @@
-// Agent learning system — stores lessons from user corrections
+// Agent learning system - stores lessons from user corrections
 // Each agent accumulates learnings that refine future generations
 
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { getConfigDir } from "../utils/config.ts";
+import { isValidAgentId } from "./personality.ts";
 
 export interface Learning {
   id: string;
@@ -14,35 +15,49 @@ export interface Learning {
   strength: number;     // 1-5, higher = more important
 }
 
-const LEARNINGS_DIR = join(getConfigDir(), "learnings");
+function resolveLearningsDir(): string {
+  return join(getConfigDir(), "learnings");
+}
 
-function ensureDir() {
-  if (!existsSync(LEARNINGS_DIR)) {
-    const { mkdirSync } = require("fs");
-    mkdirSync(LEARNINGS_DIR, { recursive: true });
+function ensureDir(): string {
+  const dir = resolveLearningsDir();
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
   }
+  return dir;
 }
 
 function learningsPath(agentId: string): string {
-  return join(LEARNINGS_DIR, `${agentId}.json`);
+  return join(resolveLearningsDir(), `${agentId}.json`);
+}
+
+function clampStrength(value: number): number {
+  if (!Number.isFinite(value)) return 3;
+  return Math.max(1, Math.min(5, Math.round(value)));
 }
 
 export function getLearnings(agentId: string): Learning[] {
+  if (!isValidAgentId(agentId)) return [];
   ensureDir();
   const p = learningsPath(agentId);
   if (!existsSync(p)) return [];
   try {
-    return JSON.parse(readFileSync(p, "utf-8")) as Learning[];
+    const parsed = JSON.parse(readFileSync(p, "utf-8"));
+    return Array.isArray(parsed) ? (parsed as Learning[]) : [];
   } catch {
     return [];
   }
 }
 
 export function addLearning(agentId: string, learning: Omit<Learning, "id" | "timestamp">): Learning {
+  if (!isValidAgentId(agentId)) {
+    throw new Error(`Invalid agent ID: ${agentId}`);
+  }
   ensureDir();
   const learnings = getLearnings(agentId);
   const entry: Learning = {
     ...learning,
+    strength: clampStrength(learning.strength),
     id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
     timestamp: new Date().toISOString(),
   };
@@ -52,9 +67,9 @@ export function addLearning(agentId: string, learning: Omit<Learning, "id" | "ti
   if (learnings.length > 100) {
     learnings.sort((a, b) => b.strength - a.strength || b.timestamp.localeCompare(a.timestamp));
     learnings.length = 100;
-    // Warn if the new entry was evicted (too low strength)
+    // Force-keep the newest entry if evicted due to low strength
     if (!learnings.find((l) => l.id === entry.id)) {
-      learnings[99] = entry; // force-keep the newest entry
+      learnings[99] = entry;
     }
   }
 
@@ -63,6 +78,7 @@ export function addLearning(agentId: string, learning: Omit<Learning, "id" | "ti
 }
 
 export function removeLearning(agentId: string, learningId: string): boolean {
+  if (!isValidAgentId(agentId)) return false;
   const learnings = getLearnings(agentId);
   const idx = learnings.findIndex((l) => l.id === learningId);
   if (idx === -1) return false;
@@ -95,5 +111,5 @@ export function buildLearningPrompt(agentId: string): string {
 
   if (sections.length === 0) return "";
 
-  return `\nLEARNED BEHAVIORS (from past interactions — follow these strictly):\n${sections.join("\n")}`;
+  return `\nLEARNED BEHAVIORS (from past interactions, follow these strictly):\n${sections.join("\n")}`;
 }

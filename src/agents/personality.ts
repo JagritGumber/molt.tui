@@ -18,12 +18,24 @@ export interface AgentPersonality {
   updatedAt: string;
 }
 
+const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+export function isValidAgentId(id: string): boolean {
+  return SAFE_ID_RE.test(id) && !id.includes("..");
+}
+
 function agentPath(id: string): string {
   return join(getAgentsDir(), `${id}.json`);
 }
 
 function generateId(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Date.now().toString(36);
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 30) || "agent";
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `${slug}-${Date.now().toString(36)}-${rand}`;
 }
 
 export function listAgents(): AgentPersonality[] {
@@ -42,6 +54,7 @@ export function listAgents(): AgentPersonality[] {
 }
 
 export function getAgent(id: string): AgentPersonality | null {
+  if (!isValidAgentId(id)) return null;
   const p = agentPath(id);
   if (!existsSync(p)) return null;
   try {
@@ -54,9 +67,13 @@ export function getAgent(id: string): AgentPersonality | null {
 export function createAgent(data: Omit<AgentPersonality, "id" | "createdAt" | "updatedAt">): AgentPersonality {
   ensureDirs();
   const now = new Date().toISOString();
+  let id = generateId(data.name);
+  while (existsSync(agentPath(id))) {
+    id = generateId(data.name);
+  }
   const agent: AgentPersonality = {
     ...data,
-    id: generateId(data.name),
+    id,
     createdAt: now,
     updatedAt: now,
   };
@@ -65,6 +82,7 @@ export function createAgent(data: Omit<AgentPersonality, "id" | "createdAt" | "u
 }
 
 export function updateAgent(id: string, data: Partial<AgentPersonality>): AgentPersonality | null {
+  if (!isValidAgentId(id)) return null;
   const agent = getAgent(id);
   if (!agent) return null;
   const updated = { ...agent, ...data, id, updatedAt: new Date().toISOString() };
@@ -73,6 +91,7 @@ export function updateAgent(id: string, data: Partial<AgentPersonality>): AgentP
 }
 
 export function deleteAgent(id: string): boolean {
+  if (!isValidAgentId(id)) return false;
   const p = agentPath(id);
   if (!existsSync(p)) return false;
   unlinkSync(p);

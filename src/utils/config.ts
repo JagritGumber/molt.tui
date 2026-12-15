@@ -10,41 +10,60 @@ export interface Config {
   dataDir: string;
 }
 
-const CONFIG_DIR = join(homedir(), ".moltui");
-const CONFIG_FILE = join(CONFIG_DIR, "config.json");
-const AGENTS_DIR = join(CONFIG_DIR, "agents");
+export function getConfigDir(): string {
+  const envHome = process.env.MOLTUI_HOME?.trim();
+  return envHome ? envHome : join(homedir(), ".moltui");
+}
+
+export function getAgentsDir(): string {
+  return join(getConfigDir(), "agents");
+}
+
+function getConfigFile(): string {
+  return join(getConfigDir(), "config.json");
+}
+
+function createDefaultConfig(): Config {
+  return {
+    zaiApiKey: "",
+    zaiModel: "GLM-4.7-FlashX",
+    moltbookApiKey: "",
+    moltbookAgentId: "",
+    dataDir: getConfigDir(),
+  };
+}
 
 export function ensureDirs() {
-  for (const dir of [CONFIG_DIR, AGENTS_DIR]) {
+  for (const dir of [getConfigDir(), getAgentsDir()]) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   }
 }
 
-export function getConfigDir() {
-  return CONFIG_DIR;
-}
-
-export function getAgentsDir() {
-  return AGENTS_DIR;
-}
-
 export function loadConfig(): Config {
   ensureDirs();
-  if (!existsSync(CONFIG_FILE)) {
-    const defaults: Config = {
-      zaiApiKey: "",
-      zaiModel: "GLM-4.7-FlashX",
-      moltbookApiKey: "",
-      moltbookAgentId: "",
-      dataDir: CONFIG_DIR,
-    };
-    writeFileSync(CONFIG_FILE, JSON.stringify(defaults, null, 2));
+  const configFile = getConfigFile();
+  const defaults = createDefaultConfig();
+
+  if (!existsSync(configFile)) {
+    writeFileSync(configFile, JSON.stringify(defaults, null, 2));
     return defaults;
   }
-  return JSON.parse(readFileSync(CONFIG_FILE, "utf-8"));
+
+  try {
+    const parsed = JSON.parse(readFileSync(configFile, "utf-8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return defaults;
+    }
+    return {
+      ...defaults,
+      ...(parsed as Partial<Config>),
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 export function saveConfig(config: Config) {
   ensureDirs();
-  writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  writeFileSync(getConfigFile(), JSON.stringify(config, null, 2));
 }
