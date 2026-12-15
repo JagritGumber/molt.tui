@@ -271,6 +271,7 @@ class TwitterPage:
         unlike_btn = await self._last_liked_tweet.query_selector(SEL_UNLIKE)
         if unlike_btn:
             await _safe_click(unlike_btn)
+            self._last_liked_tweet = None
             return True
         return False
 

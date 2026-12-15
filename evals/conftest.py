@@ -19,6 +19,12 @@ def pytest_addoption(parser):
         default="9222",
         help="CDP port for Chrome connection (default: 9222)",
     )
+    parser.addoption(
+        "--live-browser",
+        action="store_true",
+        default=False,
+        help="Use a live CDP browser instead of offline mock CDP fixtures",
+    )
 
 
 def pytest_configure(config):
@@ -246,3 +252,54 @@ def offline_engine_factory(isolated_moltui_home: Path, sample_signals: list[dict
 def offline_engine(offline_engine_factory):
     """Default deterministic offline dry-run Engine instance."""
     return offline_engine_factory()
+
+
+@pytest.fixture
+def mock_twitter_session(isolated_moltui_home: Path, monkeypatch):
+    """Factory that builds an offline mock BrowserManager + TwitterPage with a virtual clock."""
+    import asyncio
+    import random
+
+    from agents.core import twitter as core_twitter
+    from agents.core.config import save_json
+    from evals.mock_cdp import MockBrowserManager, MockCDPPage, VirtualClock
+
+    def _build(
+        *,
+        handle: str = "mockbuilder",
+        seed: int = 42,
+        **page_kwargs,
+    ):
+        clock = VirtualClock()
+        rng = random.Random(seed)
+
+        monkeypatch.setattr(asyncio, "sleep", clock.sleep)
+        monkeypatch.setattr(time, "monotonic", clock.monotonic)
+        monkeypatch.setattr(core_twitter.random, "uniform", rng.uniform)
+        monkeypatch.setattr(core_twitter.random, "randint", rng.randint)
+        monkeypatch.setattr(core_twitter.random, "random", rng.random)
+
+        save_json(isolated_moltui_home / "x-account.json", {"handle": handle})
+        page = MockCDPPage(handle=handle, **page_kwargs)
+        mgr = MockBrowserManager(page=page)
+        return mgr, core_twitter.TwitterPage, clock
+
+    return _build
+
+
+@pytest.fixture
+def twitter_session(request, cdp_port, mock_twitter_session):
+    """Return a (BrowserManager, TwitterPage_cls, clock_or_none) session.
+
+    Uses deterministic offline mock CDP fixtures by default so posting and
+    engagement evals run cleanly in CI; pass --live-browser to hit a real CDP port.
+    """
+    if request.config.getoption("--live-browser"):
+        try:
+            from agents.core.browser import BrowserManager
+            from agents.core.twitter import TwitterPage
+        except ImportError:
+            pytest.skip("agents.core.browser or agents.core.twitter unavailable for live browser")
+        return BrowserManager(cdp_port=cdp_port), TwitterPage, None
+
+    return mock_twitter_session()
