@@ -32,7 +32,7 @@ jobs:
         run: bun test
 
   python-evals:
-    name: Python Offline Evals (pytest)
+    name: Python Lint + Offline Evals (ruff + pytest)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -43,5 +43,8 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Lint Python with ruff
+        run: uv run --frozen ruff check .
+
       - name: Run offline pytest suite
-        run: uv run --frozen pytest evals/test_offline_pipeline.py evals/test_quality.py evals/test_scheduler.py -v
+        run: uv run --frozen pytest evals/test_offline_pipeline.py evals/test_engine.py evals/test_quality.py evals/test_scheduler.py -m "not slow" -v
