@@ -36,7 +36,6 @@ function reset() {
 export const postScreen: Screen = {
   name: "post",
   get handlesTextInput() { return phase === "select-submolt"; },
-  statusHint: "",
 
   onEnter() {
     reset();
@@ -186,12 +185,14 @@ async function doPost() {
 
   try {
     const client = new MoltbookClient(config.moltbookApiKey);
+    const submoltName = submoltInput.trim();
     const result = await client.createPost({
       title: pending.title,
       content: pending.content,
-      submolt: submoltInput.trim(),
+      submolt_name: submoltName,
     });
-    postUrl = `https://www.moltbook.com/s/${submoltInput.trim()}/posts/${result.id}`;
+    const postId = result?.post?.id ?? result?.id ?? "";
+    postUrl = postId ? `https://www.moltbook.com/s/${submoltName}/posts/${postId}` : "";
     phase = "done";
   } catch (err: any) {
     error = err.message || "Unknown error";

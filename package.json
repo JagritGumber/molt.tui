@@ -9,7 +9,9 @@
     "start": "bun run src/index.ts",
     "dev": "bun --watch run src/index.ts",
     "task": "bun run src/task-cli.ts",
-    "learn": "bun run src/learn-cli.ts"
+    "learn": "bun run src/learn-cli.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit"
   },
   "bin": {
     "moltui": "src/index.ts",

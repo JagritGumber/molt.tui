@@ -26,7 +26,8 @@ async function fetchPosts() {
 
   try {
     const client = new MoltbookClient(config.moltbookApiKey);
-    posts = await client.getPosts(undefined, 25);
+    const result = await client.getFeed("hot", 25);
+    posts = Array.isArray(result) ? result : (result?.posts || result?.data || []);
   } catch (err: any) {
     error = err.message || "Failed to fetch posts";
     posts = [];
@@ -72,7 +73,7 @@ export const feedScreen: Screen = {
       return;
     }
 
-    const maxVisible = Math.floor((rows - 7) / 4);
+    const maxVisible = Math.max(1, Math.floor((rows - 7) / 4));
     const start = Math.max(0, Math.min(scrollOffset, posts.length - maxVisible));
 
     for (let i = 0; i < maxVisible && start + i < posts.length; i++) {
@@ -86,11 +87,12 @@ export const feedScreen: Screen = {
       write(`${prefix}${isSelected ? style.bold : ""}${fg.brightWhite}${post.title}${style.reset}`);
 
       cursor.to(row + 1, 5);
-      const preview = post.content.slice(0, Math.min(w - 8, 120)).replace(/\n/g, " ");
-      write(`${fg.gray}${preview}${post.content.length > 120 ? "…" : ""}${style.reset}`);
+      const content = post.content || "";
+      const preview = content.slice(0, Math.min(w - 8, 120)).replace(/\n/g, " ");
+      write(`${fg.gray}${preview}${content.length > 120 ? "…" : ""}${style.reset}`);
 
       cursor.to(row + 2, 5);
-      write(`${badge(post.submolt || "general", fg.cyan)}  ${fg.gray}↑${post.upvotes ?? 0}${style.reset}`);
+      write(`${badge(post.submolt_name || "general", fg.cyan)}  ${fg.gray}↑${post.upvotes ?? 0}${style.reset}`);
     }
   },
 
@@ -104,9 +106,10 @@ export const feedScreen: Screen = {
       if (selectedPost < scrollOffset) scrollOffset = selectedPost;
       app.requestRender();
     } else if (key.name === "down" || key.name === "j") {
+      if (posts.length === 0) return;
       selectedPost = Math.min(posts.length - 1, selectedPost + 1);
       const { rows } = getTermSize();
-      const maxVisible = Math.floor((rows - 7) / 4);
+      const maxVisible = Math.max(1, Math.floor((rows - 7) / 4));
       if (selectedPost >= scrollOffset + maxVisible) scrollOffset = selectedPost - maxVisible + 1;
       app.requestRender();
     } else if (key.name === "r") {

@@ -6,6 +6,7 @@ import { drawList, drawTextInput, drawTextArea, drawHR, drawSpinner, badge, type
 import { listAgents, type AgentPersonality } from "../agents/personality.ts";
 import { ZaiClient } from "../clients/zai.ts";
 import { loadConfig } from "../utils/config.ts";
+import { copyToClipboard } from "../utils/notify.ts";
 import type { KeyEvent } from "../tui/input.ts";
 
 type Phase = "select-agent" | "input-topic" | "generating" | "preview";
@@ -33,7 +34,6 @@ function reset() {
 export const generateScreen: Screen = {
   name: "generate",
   get handlesTextInput() { return phase === "input-topic"; },
-  statusHint: "",
 
   onEnter() {
     reset();
@@ -51,7 +51,7 @@ export const generateScreen: Screen = {
       case "select-agent": return "↑↓ select agent • enter confirm • esc back";
       case "input-topic": return "type a topic (or leave empty for random) • enter generate • esc back";
       case "generating": return "generating post with Z.ai...";
-      case "preview": return "p post to moltbook • r regenerate • e edit • esc back";
+      case "preview": return "p post to moltbook • r regenerate • c copy • esc back";
     }
   },
 
@@ -166,6 +166,9 @@ export const generateScreen: Screen = {
     } else if (phase === "preview") {
       if (key.name === "r") {
         doGenerate();
+      } else if (key.name === "c" && !error && generatedPost) {
+        const copied = copyToClipboard(generatedPost);
+        app.flash(copied ? "Copied post to clipboard!" : "Clipboard unavailable in this environment");
       } else if (key.name === "p") {
         // Store for post screen
         (globalThis as any).__pendingPost = {
