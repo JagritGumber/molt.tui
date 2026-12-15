@@ -13,11 +13,16 @@ let selectedPost = 0;
 let loading = false;
 let error = "";
 let scrollOffset = 0;
+let active = false;
+let fetchToken = 0;
 
 async function fetchPosts() {
+  const token = ++fetchToken;
   const config = loadConfig();
   if (!config.moltbookApiKey) {
+    loading = false;
     error = "Moltbook API key not configured";
+    app.requestRender();
     return;
   }
 
@@ -28,16 +33,19 @@ async function fetchPosts() {
   try {
     const client = new MoltbookClient(config.moltbookApiKey);
     const result = await client.getFeed("hot", 25);
+    if (!active || token !== fetchToken) return;
     posts = Array.isArray(result) ? result : (result?.posts || result?.data || []);
     selectedPost = clampIndex(selectedPost, posts.length);
     scrollOffset = computeViewportOffset(selectedPost, scrollOffset, Math.max(1, Math.floor((getTermSize().rows - 7) / 4)), posts.length);
   } catch (err: any) {
-    error = err.message || "Failed to fetch posts";
+    if (!active || token !== fetchToken) return;
+    error = err?.message || "Failed to fetch posts";
     posts = [];
     selectedPost = 0;
     scrollOffset = 0;
   }
 
+  if (!active || token !== fetchToken) return;
   loading = false;
   app.requestRender();
 }
@@ -47,10 +55,20 @@ export const feedScreen: Screen = {
   statusHint: "↑↓ navigate • r refresh • esc back",
 
   onEnter() {
+    active = true;
+    fetchToken++;
     posts = [];
     selectedPost = 0;
     scrollOffset = 0;
-    fetchPosts();
+    loading = false;
+    error = "";
+    void fetchPosts();
+  },
+
+  onLeave() {
+    active = false;
+    fetchToken++;
+    loading = false;
   },
 
   render() {
@@ -87,16 +105,20 @@ export const feedScreen: Screen = {
       const idx = start + i;
       const post = posts[idx]!;
       const row = 5 + i * 4;
+      if (row + 2 >= rows - 1) break;
       const isSelected = idx === selectedPost;
       const prefix = isSelected ? `${fg.brightCyan}❯ ` : "  ";
+      const titleMax = Math.max(4, w - 4);
+      const safeTitle = (post.title || "(untitled)").replace(/\s+/g, " ").slice(0, titleMax);
 
       cursor.to(row, 3);
-      write(`${prefix}${isSelected ? style.bold : ""}${fg.brightWhite}${post.title}${style.reset}`);
+      write(`${prefix}${isSelected ? style.bold : ""}${fg.brightWhite}${safeTitle}${style.reset}`);
 
       cursor.to(row + 1, 5);
       const content = post.content || "";
-      const preview = content.slice(0, Math.min(w - 8, 120)).replace(/\n/g, " ");
-      write(`${fg.gray}${preview}${content.length > 120 ? "…" : ""}${style.reset}`);
+      const previewMax = Math.max(4, Math.min(w - 8, 120));
+      const preview = content.slice(0, previewMax).replace(/\n/g, " ");
+      write(`${fg.gray}${preview}${content.length > previewMax ? "…" : ""}${style.reset}`);
 
       cursor.to(row + 2, 5);
       write(`${badge(post.submolt_name || "general", fg.cyan)}  ${fg.gray}↑${post.upvotes ?? 0}${style.reset}`);
@@ -109,7 +131,7 @@ export const feedScreen: Screen = {
       return;
     }
     if (key.name === "r") {
-      fetchPosts();
+      void fetchPosts();
       return;
     }
     if (posts.length === 0) return;

@@ -2,8 +2,8 @@
 
 import { app, type Screen } from "../tui/app.ts";
 import { cursor, fg, style, write, getTermSize } from "../tui/ansi.ts";
-import { drawTextInput, drawHR, badge } from "../tui/components.ts";
-import { loadConfig, saveConfig, type Config } from "../utils/config.ts";
+import { drawTextInput, drawHR } from "../tui/components.ts";
+import { getConfigFile, loadConfig, saveConfig, type Config } from "../utils/config.ts";
 import type { KeyEvent } from "../tui/input.ts";
 
 interface SettingField {
@@ -43,7 +43,8 @@ export const settingsScreen: Screen = {
   },
 
   render() {
-    const { cols } = getTermSize();
+    if (fields.length < 4) loadFields();
+    const { rows, cols } = getTermSize();
     const w = Math.max(12, Math.min(70, cols - 6));
 
     cursor.to(3, 3);
@@ -51,25 +52,34 @@ export const settingsScreen: Screen = {
     drawHR(4, 3, w);
 
     // Z.ai section
-    cursor.to(5, 3);
-    write(`${fg.gray}${style.bold}Z.ai (LLM Provider)${style.reset}`);
-
-    drawTextInput(6, 3, w, focusedField === 0 ? fields[0]!.value : displayValue(fields[0]!), fields[0]!.label, focusedField === 0);
-    drawTextInput(8, 3, w, fields[1]!.value, fields[1]!.label, focusedField === 1);
+    if (rows > 7) {
+      cursor.to(5, 3);
+      write(`${fg.gray}${style.bold}Z.ai (LLM Provider)${style.reset}`);
+      drawTextInput(6, 3, w, focusedField === 0 ? fields[0]!.value : displayValue(fields[0]!), fields[0]!.label, focusedField === 0);
+    }
+    if (rows > 9) {
+      drawTextInput(8, 3, w, fields[1]!.value, fields[1]!.label, focusedField === 1);
+    }
 
     // Moltbook section
-    cursor.to(10, 3);
-    write(`${fg.gray}${style.bold}Moltbook${style.reset}`);
-
-    drawTextInput(11, 3, w, focusedField === 2 ? fields[2]!.value : displayValue(fields[2]!), fields[2]!.label, focusedField === 2);
-    drawTextInput(13, 3, w, fields[3]!.value, fields[3]!.label, focusedField === 3);
+    if (rows > 12) {
+      cursor.to(10, 3);
+      write(`${fg.gray}${style.bold}Moltbook${style.reset}`);
+      drawTextInput(11, 3, w, focusedField === 2 ? fields[2]!.value : displayValue(fields[2]!), fields[2]!.label, focusedField === 2);
+    }
+    if (rows > 14) {
+      drawTextInput(13, 3, w, fields[3]!.value, fields[3]!.label, focusedField === 3);
+    }
 
     // Info
-    cursor.to(16, 3);
-    write(`${fg.gray}Config stored at: ~/.moltui/config.json${style.reset}`);
-
-    cursor.to(18, 3);
-    write(`${fg.gray}Press ${fg.brightCyan}Enter${fg.gray} to save or ${fg.brightCyan}Esc${fg.gray} to discard${style.reset}`);
+    if (rows > 17) {
+      cursor.to(16, 3);
+      write(`${fg.gray}Config stored at: ${getConfigFile()}${style.reset}`);
+    }
+    if (rows > 19) {
+      cursor.to(18, 3);
+      write(`${fg.gray}Press ${fg.brightCyan}Enter${fg.gray} to save or ${fg.brightCyan}Esc${fg.gray} to discard${style.reset}`);
+    }
   },
 
   onKey(key: KeyEvent) {

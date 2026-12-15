@@ -19,6 +19,8 @@ let focusedField = 0;
 function loadForm() {
   const id = (globalThis as any).__selectedAgentId as string;
   agent = id ? getAgent(id) : null;
+  fields = [];
+  focusedField = 0;
   if (!agent) return;
 
   fields = [
@@ -30,7 +32,6 @@ function loadForm() {
     { key: "constraints", label: "Constraints", value: agent.constraints },
     { key: "submolts", label: "Submolts", value: agent.submolts.join(", ") },
   ];
-  focusedField = 0;
 }
 
 export const editAgentScreen: Screen = {
@@ -43,7 +44,7 @@ export const editAgentScreen: Screen = {
   },
 
   render() {
-    const { cols } = getTermSize();
+    const { rows, cols } = getTermSize();
     const w = Math.max(12, cols - 6);
 
     if (!agent) {
@@ -57,12 +58,16 @@ export const editAgentScreen: Screen = {
     drawHR(4, 3, w);
 
     fields.forEach((field, i) => {
-      drawTextInput(6 + i * 2, 3, w, field.value, field.label, i === focusedField);
+      const row = 6 + i * 2;
+      if (row >= rows - 2) return;
+      drawTextInput(row, 3, w, field.value, field.label, i === focusedField);
     });
 
     const submitRow = 6 + fields.length * 2 + 1;
-    cursor.to(submitRow, 3);
-    write(`${fg.gray}Press ${fg.brightCyan}Enter${fg.gray} to save or ${fg.brightCyan}Esc${fg.gray} to cancel${style.reset}`);
+    if (submitRow < rows - 1) {
+      cursor.to(submitRow, 3);
+      write(`${fg.gray}Press ${fg.brightCyan}Enter${fg.gray} to save or ${fg.brightCyan}Esc${fg.gray} to cancel${style.reset}`);
+    }
   },
 
   onKey(key: KeyEvent) {

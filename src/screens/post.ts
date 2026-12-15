@@ -2,10 +2,9 @@
 
 import { app, type Screen } from "../tui/app.ts";
 import { cursor, fg, style, write, getTermSize } from "../tui/ansi.ts";
-import { drawList, drawTextInput, drawHR, drawSpinner, badge, type ListItem } from "../tui/components.ts";
+import { drawTextInput, drawHR, drawSpinner, badge } from "../tui/components.ts";
 import { MoltbookClient } from "../clients/moltbook.ts";
 import { loadConfig } from "../utils/config.ts";
-import { getAgent } from "../agents/personality.ts";
 import type { KeyEvent } from "../tui/input.ts";
 
 type Phase = "select-submolt" | "confirm" | "posting" | "done";
@@ -23,6 +22,8 @@ let submoltInput = "";
 let selectedSubmolt = 0;
 let error = "";
 let postUrl = "";
+let active = false;
+let postToken = 0;
 
 function reset() {
   phase = "select-submolt";
@@ -38,6 +39,8 @@ export const postScreen: Screen = {
   get handlesTextInput() { return phase === "select-submolt"; },
 
   onEnter() {
+    active = true;
+    postToken++;
     reset();
     if (!pending) {
       app.flash("No post to publish! Generate one first.");
@@ -45,6 +48,11 @@ export const postScreen: Screen = {
     if (pending?.submolts.length) {
       submoltInput = pending.submolts[0] || "";
     }
+  },
+
+  onLeave() {
+    active = false;
+    postToken++;
   },
 
   get statusHint() {
@@ -80,15 +88,19 @@ export const postScreen: Screen = {
     drawHR(7, 3, w);
 
     if (phase === "select-submolt") {
-      cursor.to(9, 3);
-      write(`${fg.gray}Which submolt to post in?${style.reset}`);
+      if (rows > 10) {
+        cursor.to(9, 3);
+        write(`${fg.gray}Which submolt to post in?${style.reset}`);
+      }
 
-      if (pending.submolts.length > 0) {
+      if (pending.submolts.length > 0 && rows > 11) {
         cursor.to(10, 3);
         write(`${fg.gray}Agent's submolts: ${pending.submolts.map((s) => badge(s, fg.cyan)).join(" ")}${style.reset}`);
       }
 
-      drawTextInput(12, 3, w, submoltInput, "Submolt", true);
+      if (rows > 13) {
+        drawTextInput(12, 3, w, submoltInput, "Submolt", true);
+      }
     }
 
     if (phase === "confirm") {
@@ -155,7 +167,7 @@ export const postScreen: Screen = {
       }
     } else if (phase === "confirm") {
       if (key.name === "y" || key.name === "Y") {
-        doPost();
+        void doPost();
       } else if (key.name === "n" || key.name === "N") {
         phase = "select-submolt";
         app.requestRender();
@@ -164,7 +176,7 @@ export const postScreen: Screen = {
       if (key.name === "return") {
         app.navigate("dashboard");
       } else if ((key.name === "r" || key.name === "R") && error) {
-        doPost();
+        void doPost();
       }
     }
   },
@@ -181,6 +193,8 @@ async function doPost() {
     return;
   }
 
+  const token = ++postToken;
+  const payload = pending;
   phase = "posting";
   error = "";
   app.requestRender();
@@ -189,15 +203,17 @@ async function doPost() {
     const client = new MoltbookClient(config.moltbookApiKey);
     const submoltName = submoltInput.trim();
     const result = await client.createPost({
-      title: pending.title,
-      content: pending.content,
+      title: payload.title,
+      content: payload.content,
       submolt_name: submoltName,
     });
+    if (!active || token !== postToken) return;
     const postId = result?.post?.id ?? result?.id ?? "";
     postUrl = postId ? `https://www.moltbook.com/s/${submoltName}/posts/${postId}` : "";
     phase = "done";
   } catch (err: any) {
-    error = err.message || "Unknown error";
+    if (!active || token !== postToken) return;
+    error = err?.message || "Unknown error";
     phase = "done";
   }
 

@@ -19,7 +19,7 @@ export function getAgentsDir(): string {
   return join(getConfigDir(), "agents");
 }
 
-function getConfigFile(): string {
+export function getConfigFile(): string {
   return join(getConfigDir(), "config.json");
 }
 

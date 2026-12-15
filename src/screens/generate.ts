@@ -20,6 +20,8 @@ let generatedPost = "";
 let generatedTitle = "";
 let error = "";
 let previewScroll = 0;
+let active = false;
+let genToken = 0;
 
 function reset() {
   phase = "select-agent";
@@ -37,6 +39,8 @@ export const generateScreen: Screen = {
   get handlesTextInput() { return phase === "input-topic"; },
 
   onEnter() {
+    active = true;
+    genToken++;
     reset();
     const config = loadConfig();
     if (!config.zaiApiKey) {
@@ -45,6 +49,11 @@ export const generateScreen: Screen = {
     if (agents.length === 0) {
       app.flash("No agents found! Create one first.");
     }
+  },
+
+  onLeave() {
+    active = false;
+    genToken++;
   },
 
   get statusHint() {
@@ -83,14 +92,17 @@ export const generateScreen: Screen = {
     }
 
     if (phase === "input-topic") {
-      const agent = agents[selectedAgent]!;
+      const agent = agents[selectedAgent];
+      if (!agent) return;
       cursor.to(5, 3);
       write(`${fg.gray}Agent: ${fg.brightWhite}${agent.name}${style.reset}`);
 
       drawTextInput(7, 3, w, topic, "Topic (optional)", true);
 
-      cursor.to(9, 3);
-      write(`${fg.gray}Leave empty for the agent to pick a topic based on its personality.${style.reset}`);
+      if (rows > 10) {
+        cursor.to(9, 3);
+        write(`${fg.gray}Leave empty for the agent to pick a topic based on its personality.${style.reset}`);
+      }
     }
 
     if (phase === "generating") {
@@ -101,12 +113,15 @@ export const generateScreen: Screen = {
       if (error) {
         cursor.to(6, 3);
         write(`${fg.brightRed}Error: ${error}${style.reset}`);
-        cursor.to(8, 3);
-        write(`${fg.gray}Press ${fg.brightCyan}r${fg.gray} to retry or ${fg.brightCyan}esc${fg.gray} to go back${style.reset}`);
+        if (rows > 9) {
+          cursor.to(8, 3);
+          write(`${fg.gray}Press ${fg.brightCyan}r${fg.gray} to retry or ${fg.brightCyan}esc${fg.gray} to go back${style.reset}`);
+        }
         return;
       }
 
-      const agent = agents[selectedAgent]!;
+      const agent = agents[selectedAgent];
+      if (!agent) return;
       cursor.to(5, 3);
       write(`${badge(agent.name, fg.brightCyan)}  ${fg.gray}→${style.reset}  ${fg.brightWhite}${style.bold}${generatedTitle}${style.reset}`);
 
@@ -117,14 +132,16 @@ export const generateScreen: Screen = {
       previewScroll = clampScrollOffset(previewScroll, maxLines, lines.length);
       drawTextArea(7, 3, w, maxLines, lines, previewScroll);
 
-      const actionsRow = Math.min(7 + lines.length + 1, rows - 3);
-      cursor.to(actionsRow, 3);
-      write(
-        `${fg.brightCyan}[p]${fg.white} post  ` +
-        `${fg.brightCyan}[r]${fg.white} regenerate  ` +
-        `${fg.brightCyan}[c]${fg.white} copy  ` +
-        `${fg.brightCyan}[esc]${fg.white} back${style.reset}`
-      );
+      const actionsRow = Math.max(7, Math.min(7 + lines.length + 1, rows - 3));
+      if (actionsRow < rows - 1) {
+        cursor.to(actionsRow, 3);
+        write(
+          `${fg.brightCyan}[p]${fg.white} post  ` +
+          `${fg.brightCyan}[r]${fg.white} regenerate  ` +
+          `${fg.brightCyan}[c]${fg.white} copy  ` +
+          `${fg.brightCyan}[esc]${fg.white} back${style.reset}`
+        );
+      }
     }
   },
 
@@ -133,7 +150,7 @@ export const generateScreen: Screen = {
       if (phase === "select-agent") {
         app.back();
       } else if (phase === "generating") {
-        // Can't cancel mid-request easily, just go back
+        genToken++;
         phase = "select-agent";
         app.requestRender();
       } else {
@@ -159,7 +176,7 @@ export const generateScreen: Screen = {
         topic = topic.slice(0, -1);
         app.requestRender();
       } else if (key.name === "return") {
-        doGenerate();
+        void doGenerate();
       } else if (!key.ctrl && key.name.length === 1) {
         topic += key.name;
         app.requestRender();
@@ -168,7 +185,7 @@ export const generateScreen: Screen = {
       const totalLines = generatedPost.split("\n").length;
       const visibleLines = Math.max(1, getTermSize().rows - 11);
       if (key.name === "r") {
-        doGenerate();
+        void doGenerate();
       } else if (key.name === "c" && !error && generatedPost) {
         const copied = copyToClipboard(generatedPost);
         app.flash(copied ? "Copied post to clipboard!" : "Clipboard unavailable in this environment");
@@ -204,21 +221,27 @@ export const generateScreen: Screen = {
 };
 
 async function doGenerate() {
+  const agent = agents[selectedAgent];
+  if (!agent) {
+    app.flash("No agent selected!");
+    return;
+  }
+
   const config = loadConfig();
   if (!config.zaiApiKey) {
     app.flash("Z.ai API key not configured!");
     return;
   }
 
+  const token = ++genToken;
   phase = "generating";
   error = "";
   app.requestRender();
 
   try {
-    const agent = agents[selectedAgent]!;
     const client = new ZaiClient(config.zaiApiKey, config.zaiModel);
 
-    generatedPost = await client.generatePost(
+    const postText = await client.generatePost(
       {
         name: agent.name,
         tone: agent.tone,
@@ -229,12 +252,18 @@ async function doGenerate() {
       },
       topic || undefined
     );
+    if (!active || token !== genToken) return;
 
-    generatedTitle = await client.generatePostTitle(generatedPost);
+    const titleText = await client.generatePostTitle(postText);
+    if (!active || token !== genToken) return;
+
+    generatedPost = postText;
+    generatedTitle = titleText;
     previewScroll = 0;
     phase = "preview";
   } catch (err: any) {
-    error = err.message || "Unknown error";
+    if (!active || token !== genToken) return;
+    error = err?.message || "Unknown error";
     phase = "preview";
   }
 

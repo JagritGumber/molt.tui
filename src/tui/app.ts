@@ -16,7 +16,7 @@ export interface Screen {
   handlesTextInput?: boolean; // if true, q key goes to screen not global quit
 }
 
-class App {
+export class App {
   private screens: Map<string, Screen> = new Map();
   private activeScreen: string = "";
   private history: string[] = [];
@@ -25,6 +25,24 @@ class App {
   private needsFullClear = false;
   private statusMessage = "";
   private statusTimeout: ReturnType<typeof setTimeout> | null = null;
+  private resizeListener: (() => void) | null = null;
+
+  getActiveScreenName(): string {
+    return this.activeScreen;
+  }
+
+  hasPendingRender(): boolean {
+    return this.needsRender;
+  }
+
+  hasPendingFullClear(): boolean {
+    return this.needsFullClear;
+  }
+
+  handleResize() {
+    this.needsFullClear = true;
+    this.requestRender();
+  }
 
   register(s: Screen) {
     this.screens.set(s.name, s);
@@ -140,15 +158,27 @@ class App {
     this.renderTimer = setInterval(() => this.render(), 33);
     this.render();
 
-    // Handle resize
-    process.stdout.on("resize", () => this.requestRender());
+    // Handle resize (force full clear so shrinking terminal leaves no artifacts)
+    this.resizeListener = () => this.handleResize();
+    process.stdout.on("resize", this.resizeListener);
 
     // Keep alive
     await new Promise(() => {});
   }
 
   shutdown() {
-    if (this.renderTimer) clearInterval(this.renderTimer);
+    if (this.renderTimer) {
+      clearInterval(this.renderTimer);
+      this.renderTimer = null;
+    }
+    if (this.statusTimeout) {
+      clearTimeout(this.statusTimeout);
+      this.statusTimeout = null;
+    }
+    if (this.resizeListener) {
+      process.stdout.off("resize", this.resizeListener);
+      this.resizeListener = null;
+    }
     stopInput();
     cursor.show();
     screen.mainBuffer();

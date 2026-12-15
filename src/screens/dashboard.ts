@@ -32,7 +32,7 @@ export const dashboardScreen: Screen = {
     const { rows, cols } = getTermSize();
     const agents = listAgents();
     const config = loadConfig();
-    const w = Math.min(60, cols - 6);
+    const w = Math.max(12, Math.min(60, cols - 6));
 
     // Logo
     const logoRow = 3;
@@ -47,13 +47,15 @@ export const dashboardScreen: Screen = {
 
     // Status badges
     const statusRow = logoRow + 5;
-    cursor.to(statusRow, 3);
-    const zaiStatus = config.zaiApiKey ? badge("Z.ai ✓", fg.brightGreen) : badge("Z.ai ✗", fg.brightRed);
-    const moltStatus = config.moltbookApiKey ? badge("Moltbook ✓", fg.brightGreen) : badge("Moltbook ✗", fg.brightRed);
-    const agentCount = badge(`${agents.length} agents`, fg.brightCyan);
-    write(`  ${zaiStatus}  ${moltStatus}  ${agentCount}`);
+    if (statusRow < rows - 2) {
+      cursor.to(statusRow, 3);
+      const zaiStatus = config.zaiApiKey ? badge("Z.ai ✓", fg.brightGreen) : badge("Z.ai ✗", fg.brightRed);
+      const moltStatus = config.moltbookApiKey ? badge("Moltbook ✓", fg.brightGreen) : badge("Moltbook ✗", fg.brightRed);
+      const agentCount = badge(`${agents.length} agents`, fg.brightCyan);
+      write(`  ${zaiStatus}  ${moltStatus}  ${agentCount}`);
 
-    drawHR(statusRow + 1, 3, w);
+      drawHR(statusRow + 1, 3, w);
+    }
 
     // Menu
     const menuRow = statusRow + 3;
@@ -68,6 +70,7 @@ export const dashboardScreen: Screen = {
   },
 
   onKey(key: KeyEvent) {
+    if (key.ctrl || key.alt) return;
     const item = KEYMAP.get(key.name);
     if (item) {
       app.navigate(item.target);
