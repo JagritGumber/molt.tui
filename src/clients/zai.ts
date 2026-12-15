@@ -1,22 +1,40 @@
 // Z.ai API client - OpenAI-compatible chat completions
-// Uses streaming (SSE) and aggregates deltas — matching Perspectiveful's approach
+// Uses streaming (SSE) and aggregates deltas - matching Perspectiveful's approach
 // Z.ai doesn't reliably support stream:false, so we always stream
 
+import {
+  ResilienceGuard,
+  isRetryableHttpStatus,
+  parseRetryAfterMs,
+  type ErrorClassification,
+  type ResilienceMetrics,
+  type ResilienceOptions,
+} from "./resilience.ts";
+
 const ZAI_BASE = "https://api.z.ai/api/paas/v4";
-const MAX_RETRIES = 3;
-const RETRY_DELAYS = [500, 1500, 3000];
+const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_RETRY_DELAYS = [500, 1500, 3000];
 
 export interface ZaiMessage {
   role: "system" | "user" | "assistant";
   content: string;
 }
 
-function isRetryable(status: number): boolean {
-  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+class ZaiTransientError extends Error {
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, retryAfterMs?: number) {
+    super(message);
+    this.name = "ZaiTransientError";
+    this.retryAfterMs = retryAfterMs;
+  }
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+class ZaiFatalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ZaiFatalError";
+  }
 }
 
 function parseSSEEvent(rawEvent: string): string {
@@ -79,11 +97,12 @@ export async function readSSEStream(body: ReadableStream<Uint8Array>): Promise<s
 export interface ZaiClientOptions {
   timeoutMs?: number;
   retryDelays?: number[];
+  resilience?: ResilienceOptions;
 }
 
 export class ZaiClient {
-  private timeoutMs: number;
-  private retryDelays: number[];
+  private readonly timeoutMs: number;
+  private readonly guard: ResilienceGuard;
 
   constructor(
     private apiKey: string,
@@ -91,7 +110,54 @@ export class ZaiClient {
     options: ZaiClientOptions = {}
   ) {
     this.timeoutMs = options.timeoutMs ?? 30000;
-    this.retryDelays = options.retryDelays ?? RETRY_DELAYS;
+    const explicitDelays = options.retryDelays;
+    const maxRetries =
+      options.resilience?.maxRetries ??
+      (explicitDelays ? Math.max(0, explicitDelays.length - 1) : DEFAULT_MAX_RETRIES);
+
+    this.guard = new ResilienceGuard({
+      service: "Z.ai",
+      maxRetries,
+      baseDelayMs: 500,
+      maxDelayMs: 10_000,
+      backoffMultiplier: 2,
+      retryDelays: explicitDelays ?? (options.resilience?.baseDelayMs !== undefined ? undefined : DEFAULT_RETRY_DELAYS),
+      retryBudget: { maxRetriesInWindow: 12, windowMs: 60_000 },
+      circuitBreaker: { failureThreshold: 5, cooldownMs: 30_000, halfOpenMaxProbes: 1 },
+      ...options.resilience,
+    });
+  }
+
+  getResilienceMetrics(): ResilienceMetrics {
+    return this.guard.getMetrics();
+  }
+
+  resetResilience(): void {
+    this.guard.reset();
+  }
+
+  private classifyError(err: unknown): ErrorClassification {
+    if (err instanceof ZaiFatalError) {
+      return { retryable: false, countAsCircuitFailure: false };
+    }
+    if (err instanceof ZaiTransientError) {
+      return {
+        retryable: true,
+        countAsCircuitFailure: true,
+        retryAfterMs: err.retryAfterMs,
+      };
+    }
+    if (err instanceof Error) {
+      const isNetwork =
+        err.name === "TypeError" ||
+        err.name === "AbortError" ||
+        err.message.toLowerCase().includes("fetch");
+      return {
+        retryable: isNetwork,
+        countAsCircuitFailure: isNetwork,
+      };
+    }
+    return { retryable: false, countAsCircuitFailure: false };
   }
 
   async chatCompletion(messages: ZaiMessage[], opts?: { temperature?: number; maxTokens?: number }): Promise<string> {
@@ -104,78 +170,52 @@ export class ZaiClient {
       thinking: { type: "disabled" },
     };
 
-    let lastError: Error | null = null;
+    return this.guard.execute(
+      async (attempt, maxAttempts) => {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const controller = new AbortController();
+          timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+          const res = await fetch(`${ZAI_BASE}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${this.apiKey}`,
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
 
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const controller = new AbortController();
-        timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-        const res = await fetch(`${ZAI_BASE}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${this.apiKey}`,
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-
-        if (!res.ok && !isRetryable(res.status)) {
-          clearTimeout(timeout);
-          const errText = await res.text();
-          throw new Error(`Z.ai ${res.status}: ${errText.slice(0, 200)}`);
-        }
-
-        if (!res.ok && isRetryable(res.status)) {
-          clearTimeout(timeout);
-          lastError = new Error(`Z.ai ${res.status} (attempt ${attempt + 1}/${MAX_RETRIES})`);
-          if (attempt < MAX_RETRIES - 1) {
-            await delay(this.retryDelays[attempt] ?? 3000);
-            continue;
+          if (!res.ok && !isRetryableHttpStatus(res.status)) {
+            const errText = await res.text();
+            throw new ZaiFatalError(`Z.ai ${res.status}: ${errText.slice(0, 200)}`);
           }
-          throw lastError;
-        }
 
-        if (!res.body) {
-          clearTimeout(timeout);
-          lastError = new Error("Z.ai returned no response body");
-          if (attempt < MAX_RETRIES - 1) {
-            await delay(this.retryDelays[attempt] ?? 1000);
-            continue;
+          if (!res.ok && isRetryableHttpStatus(res.status)) {
+            const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
+            throw new ZaiTransientError(
+              `Z.ai ${res.status} (attempt ${attempt + 1}/${maxAttempts})`,
+              retryAfterMs,
+            );
           }
-          throw lastError;
-        }
 
-        // Keep timeout active during SSE stream reading, abort if stalled
-        const content = await readSSEStream(res.body);
-        clearTimeout(timeout);
-
-        if (!content.trim()) {
-          lastError = new Error("Z.ai returned empty response");
-          if (attempt < MAX_RETRIES - 1) {
-            await delay(this.retryDelays[attempt] ?? 1000);
-            continue;
+          if (!res.body) {
+            throw new ZaiTransientError("Z.ai returned no response body");
           }
-          throw lastError;
-        }
 
-        return content.trim();
-      } catch (err: any) {
-        clearTimeout(timeout);
-        lastError = err;
-        // Retry on network errors, fetch failures, and timeouts (AbortError)
-        if (err.name === "TypeError" || err.name === "AbortError" || err.message?.includes("fetch")) {
-          if (attempt < MAX_RETRIES - 1) {
-            await delay(this.retryDelays[attempt] ?? 1000);
-            continue;
+          // Keep timeout active during SSE stream reading, abort if stalled
+          const content = await readSSEStream(res.body);
+          if (!content.trim()) {
+            throw new ZaiTransientError("Z.ai returned empty response");
           }
-        }
-        throw err;
-      }
-    }
 
-    throw lastError ?? new Error("Z.ai request failed after retries");
+          return content.trim();
+        } finally {
+          if (timeout !== undefined) clearTimeout(timeout);
+        }
+      },
+      (err) => this.classifyError(err),
+    );
   }
 
   async generatePost(personality: PersonalityPrompt, topic?: string): Promise<string> {

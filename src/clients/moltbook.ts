@@ -3,11 +3,37 @@
 // IMPORTANT: must use www. prefix or auth headers get stripped on redirect
 // Full API docs: https://www.moltbook.com/skill.md
 
+import {
+  ResilienceGuard,
+  isRetryableHttpStatus,
+  parseRetryAfterMs,
+  type ErrorClassification,
+  type ResilienceMetrics,
+  type ResilienceOptions,
+} from "./resilience.ts";
+
 const MOLTBOOK_BASE = "https://www.moltbook.com/api/v1";
 const DEFAULT_TIMEOUT_MS = 30000;
 
 export function sanitizeError(text: string): string {
   return text.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200);
+}
+
+class MoltbookHttpError extends Error {
+  readonly status: number;
+  readonly retryAfterMs?: number;
+
+  constructor(status: number, bodyText: string, retryAfterMs?: number) {
+    super(`Moltbook ${status}: ${sanitizeError(bodyText)}`);
+    this.name = "MoltbookHttpError";
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export interface MoltbookClientOptions {
+  timeoutMs?: number;
+  resilience?: ResilienceOptions;
 }
 
 export interface MoltbookAgent {
@@ -72,42 +98,97 @@ export async function registerOnMoltbook(
 // ── Authenticated client ──
 
 export class MoltbookClient {
+  private readonly timeoutMs: number;
+  private readonly guard: ResilienceGuard;
+
   constructor(
     private apiKey: string,
-    private timeoutMs: number = DEFAULT_TIMEOUT_MS
-  ) {}
+    timeoutOrOptions: number | MoltbookClientOptions = DEFAULT_TIMEOUT_MS,
+  ) {
+    const opts: MoltbookClientOptions =
+      typeof timeoutOrOptions === "number"
+        ? { timeoutMs: timeoutOrOptions }
+        : timeoutOrOptions;
+    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.guard = new ResilienceGuard({
+      service: "Moltbook",
+      maxRetries: 2,
+      baseDelayMs: 250,
+      maxDelayMs: 5000,
+      backoffMultiplier: 2,
+      retryBudget: { maxRetriesInWindow: 12, windowMs: 60_000 },
+      circuitBreaker: { failureThreshold: 5, cooldownMs: 30_000, halfOpenMaxProbes: 1 },
+      ...opts.resilience,
+    });
+  }
+
+  getResilienceMetrics(): ResilienceMetrics {
+    return this.guard.getMetrics();
+  }
+
+  resetResilience(): void {
+    this.guard.reset();
+  }
+
+  private classifyError(err: unknown): ErrorClassification {
+    if (err instanceof MoltbookHttpError) {
+      const retryable = isRetryableHttpStatus(err.status);
+      return {
+        retryable,
+        countAsCircuitFailure: retryable,
+        retryAfterMs: err.retryAfterMs,
+      };
+    }
+    if (err instanceof Error) {
+      const isNetwork =
+        err.name === "TypeError" ||
+        err.name === "AbortError" ||
+        err.message.toLowerCase().includes("fetch");
+      return {
+        retryable: isNetwork,
+        countAsCircuitFailure: isNetwork,
+      };
+    }
+    return { retryable: false, countAsCircuitFailure: false };
+  }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-    try {
-      const res = await fetch(`${MOLTBOOK_BASE}${path}`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${this.apiKey}`,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
-      });
+    return this.guard.execute(
+      async () => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+        try {
+          const res = await fetch(`${MOLTBOOK_BASE}${path}`, {
+            method,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${this.apiKey}`,
+            },
+            body: body ? JSON.stringify(body) : undefined,
+            signal: controller.signal,
+          });
 
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Moltbook ${res.status}: ${sanitizeError(errText)}`);
-      }
+          if (!res.ok) {
+            const errText = await res.text();
+            const retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
+            throw new MoltbookHttpError(res.status, errText, retryAfterMs);
+          }
 
-      if (res.status === 204) {
-        return undefined as T;
-      }
+          if (res.status === 204) {
+            return undefined as T;
+          }
 
-      const raw = await res.text();
-      if (!raw.trim()) {
-        return {} as T;
-      }
-      return JSON.parse(raw) as T;
-    } finally {
-      clearTimeout(timeout);
-    }
+          const raw = await res.text();
+          if (!raw.trim()) {
+            return {} as T;
+          }
+          return JSON.parse(raw) as T;
+        } finally {
+          clearTimeout(timeout);
+        }
+      },
+      (err) => this.classifyError(err),
+    );
   }
 
   // ── Agent ──
