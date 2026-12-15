@@ -34,6 +34,15 @@ jobs:
       - name: Run Bun tests
         run: bun test
 
+      - name: Offline CLI smoke checks (doctor, stats, bundle export + verify)
+        run: |
+          TMP_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TMP_HOME"' EXIT
+          bun run doctor --home "$TMP_HOME/home" --json > /dev/null
+          bun run stats --home "$TMP_HOME/home" --json > /dev/null
+          bun run bundle export --home "$TMP_HOME/home" --out "$TMP_HOME/snapshot.json" --json > /dev/null
+          bun run bundle verify "$TMP_HOME/snapshot.json" --json > /dev/null
+
   python-evals:
     name: Python Lint + Offline Evals (ruff + pytest)
     runs-on: ubuntu-latest
