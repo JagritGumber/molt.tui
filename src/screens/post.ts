@@ -58,7 +58,7 @@ export const postScreen: Screen = {
 
   render() {
     const { rows, cols } = getTermSize();
-    const w = Math.min(75, cols - 6);
+    const w = Math.max(12, Math.min(75, cols - 6));
 
     cursor.to(3, 3);
     write(`${fg.brightCyan}${style.bold}Post to Moltbook${style.reset}`);
@@ -132,6 +132,8 @@ export const postScreen: Screen = {
       return;
     }
 
+    if (!pending) return;
+
     if (phase === "select-submolt") {
       if (key.name === "backspace") {
         submoltInput = submoltInput.slice(0, -1);
@@ -143,7 +145,7 @@ export const postScreen: Screen = {
         }
         phase = "confirm";
         app.requestRender();
-      } else if (key.name === "tab" && pending?.submolts.length) {
+      } else if (key.name === "tab" && pending.submolts.length) {
         selectedSubmolt = (selectedSubmolt + 1) % pending.submolts.length;
         submoltInput = pending.submolts[selectedSubmolt] || "";
         app.requestRender();
@@ -152,16 +154,16 @@ export const postScreen: Screen = {
         app.requestRender();
       }
     } else if (phase === "confirm") {
-      if (key.name === "y") {
+      if (key.name === "y" || key.name === "Y") {
         doPost();
-      } else if (key.name === "n") {
+      } else if (key.name === "n" || key.name === "N") {
         phase = "select-submolt";
         app.requestRender();
       }
     } else if (phase === "done") {
       if (key.name === "return") {
         app.navigate("dashboard");
-      } else if (key.name === "r" && error) {
+      } else if ((key.name === "r" || key.name === "R") && error) {
         doPost();
       }
     }

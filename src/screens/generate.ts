@@ -8,6 +8,7 @@ import { ZaiClient } from "../clients/zai.ts";
 import { loadConfig } from "../utils/config.ts";
 import { copyToClipboard } from "../utils/notify.ts";
 import type { KeyEvent } from "../tui/input.ts";
+import { clampScrollOffset, moveListSelection } from "../tui/navigation.ts";
 
 type Phase = "select-agent" | "input-topic" | "generating" | "preview";
 
@@ -57,7 +58,7 @@ export const generateScreen: Screen = {
 
   render() {
     const { rows, cols } = getTermSize();
-    const w = Math.min(75, cols - 6);
+    const w = Math.max(12, Math.min(75, cols - 6));
 
     cursor.to(3, 3);
     write(`${fg.brightCyan}${style.bold}Generate Post${style.reset}`);
@@ -77,7 +78,7 @@ export const generateScreen: Screen = {
         cursor.to(7, 5);
         write(`${fg.yellow}No agents available. Create one first.${style.reset}`);
       } else {
-        drawList(7, 3, w, items, selectedAgent, Math.min(items.length, rows - 10));
+        drawList(7, 3, w, items, selectedAgent, Math.max(1, Math.min(items.length, rows - 10)));
       }
     }
 
@@ -112,7 +113,8 @@ export const generateScreen: Screen = {
       drawHR(6, 3, w);
 
       const lines = generatedPost.split("\n");
-      const maxLines = rows - 11;
+      const maxLines = Math.max(1, rows - 11);
+      previewScroll = clampScrollOffset(previewScroll, maxLines, lines.length);
       drawTextArea(7, 3, w, maxLines, lines, previewScroll);
 
       const actionsRow = Math.min(7 + lines.length + 1, rows - 3);
@@ -142,13 +144,12 @@ export const generateScreen: Screen = {
     }
 
     if (phase === "select-agent") {
-      if (key.name === "up" || key.name === "k") {
-        selectedAgent = Math.max(0, selectedAgent - 1);
+      if (agents.length === 0) return;
+      const next = moveListSelection(selectedAgent, key, agents.length, Math.max(1, getTermSize().rows - 10));
+      if (next !== null) {
+        selectedAgent = next;
         app.requestRender();
-      } else if (key.name === "down" || key.name === "j") {
-        selectedAgent = Math.min(agents.length - 1, selectedAgent + 1);
-        app.requestRender();
-      } else if (key.name === "return" && agents.length > 0) {
+      } else if (key.name === "return") {
         phase = "input-topic";
         topic = "";
         app.requestRender();
@@ -164,13 +165,14 @@ export const generateScreen: Screen = {
         app.requestRender();
       }
     } else if (phase === "preview") {
+      const totalLines = generatedPost.split("\n").length;
+      const visibleLines = Math.max(1, getTermSize().rows - 11);
       if (key.name === "r") {
         doGenerate();
       } else if (key.name === "c" && !error && generatedPost) {
         const copied = copyToClipboard(generatedPost);
         app.flash(copied ? "Copied post to clipboard!" : "Clipboard unavailable in this environment");
-      } else if (key.name === "p") {
-        // Store for post screen
+      } else if (key.name === "p" && !error && generatedPost && agents[selectedAgent]) {
         (globalThis as any).__pendingPost = {
           title: generatedTitle,
           content: generatedPost,
@@ -179,10 +181,22 @@ export const generateScreen: Screen = {
         };
         app.navigate("post");
       } else if (key.name === "up" || key.name === "k") {
-        previewScroll = Math.max(0, previewScroll - 1);
+        previewScroll = clampScrollOffset(previewScroll - 1, visibleLines, totalLines);
         app.requestRender();
       } else if (key.name === "down" || key.name === "j") {
-        previewScroll++;
+        previewScroll = clampScrollOffset(previewScroll + 1, visibleLines, totalLines);
+        app.requestRender();
+      } else if (key.name === "pageup") {
+        previewScroll = clampScrollOffset(previewScroll - visibleLines, visibleLines, totalLines);
+        app.requestRender();
+      } else if (key.name === "pagedown") {
+        previewScroll = clampScrollOffset(previewScroll + visibleLines, visibleLines, totalLines);
+        app.requestRender();
+      } else if (key.name === "home" || key.name === "g") {
+        previewScroll = 0;
+        app.requestRender();
+      } else if (key.name === "end" || key.name === "G") {
+        previewScroll = clampScrollOffset(totalLines, visibleLines, totalLines);
         app.requestRender();
       }
     }

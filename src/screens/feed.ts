@@ -6,6 +6,7 @@ import { drawHR, drawSpinner, badge } from "../tui/components.ts";
 import { MoltbookClient, type MoltbookPost } from "../clients/moltbook.ts";
 import { loadConfig } from "../utils/config.ts";
 import type { KeyEvent } from "../tui/input.ts";
+import { clampIndex, computeViewportOffset, moveListSelection } from "../tui/navigation.ts";
 
 let posts: MoltbookPost[] = [];
 let selectedPost = 0;
@@ -28,9 +29,13 @@ async function fetchPosts() {
     const client = new MoltbookClient(config.moltbookApiKey);
     const result = await client.getFeed("hot", 25);
     posts = Array.isArray(result) ? result : (result?.posts || result?.data || []);
+    selectedPost = clampIndex(selectedPost, posts.length);
+    scrollOffset = computeViewportOffset(selectedPost, scrollOffset, Math.max(1, Math.floor((getTermSize().rows - 7) / 4)), posts.length);
   } catch (err: any) {
     error = err.message || "Failed to fetch posts";
     posts = [];
+    selectedPost = 0;
+    scrollOffset = 0;
   }
 
   loading = false;
@@ -50,7 +55,7 @@ export const feedScreen: Screen = {
 
   render() {
     const { rows, cols } = getTermSize();
-    const w = Math.min(80, cols - 4);
+    const w = Math.max(12, Math.min(80, cols - 4));
 
     cursor.to(3, 3);
     write(`${fg.brightCyan}${style.bold}Moltbook Feed${style.reset}  ${fg.gray}(${posts.length} posts)${style.reset}`);
@@ -74,7 +79,9 @@ export const feedScreen: Screen = {
     }
 
     const maxVisible = Math.max(1, Math.floor((rows - 7) / 4));
-    const start = Math.max(0, Math.min(scrollOffset, posts.length - maxVisible));
+    selectedPost = clampIndex(selectedPost, posts.length);
+    const start = computeViewportOffset(selectedPost, scrollOffset, maxVisible, posts.length);
+    scrollOffset = start;
 
     for (let i = 0; i < maxVisible && start + i < posts.length; i++) {
       const idx = start + i;
@@ -99,21 +106,21 @@ export const feedScreen: Screen = {
   onKey(key: KeyEvent) {
     if (key.name === "escape") {
       app.back();
-    } else if (key.name === "up" || key.name === "k") {
-      selectedPost = Math.max(0, selectedPost - 1);
-      const { rows } = getTermSize();
-      const maxVisible = Math.floor((rows - 7) / 4);
-      if (selectedPost < scrollOffset) scrollOffset = selectedPost;
-      app.requestRender();
-    } else if (key.name === "down" || key.name === "j") {
-      if (posts.length === 0) return;
-      selectedPost = Math.min(posts.length - 1, selectedPost + 1);
-      const { rows } = getTermSize();
-      const maxVisible = Math.max(1, Math.floor((rows - 7) / 4));
-      if (selectedPost >= scrollOffset + maxVisible) scrollOffset = selectedPost - maxVisible + 1;
-      app.requestRender();
-    } else if (key.name === "r") {
+      return;
+    }
+    if (key.name === "r") {
       fetchPosts();
+      return;
+    }
+    if (posts.length === 0) return;
+
+    const { rows } = getTermSize();
+    const maxVisible = Math.max(1, Math.floor((rows - 7) / 4));
+    const next = moveListSelection(selectedPost, key, posts.length, maxVisible);
+    if (next !== null) {
+      selectedPost = next;
+      scrollOffset = computeViewportOffset(selectedPost, scrollOffset, maxVisible, posts.length);
+      app.requestRender();
     }
   },
 };

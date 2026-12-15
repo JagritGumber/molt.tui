@@ -44,7 +44,7 @@ export const editAgentScreen: Screen = {
 
   render() {
     const { cols } = getTermSize();
-    const w = cols - 6;
+    const w = Math.max(12, cols - 6);
 
     if (!agent) {
       cursor.to(3, 3);
@@ -71,7 +71,11 @@ export const editAgentScreen: Screen = {
       return;
     }
 
-    const field = fields[focusedField]!;
+    const field = fields[focusedField];
+    if (!field) {
+      if (key.name === "escape") app.back();
+      return;
+    }
 
     if (key.name === "tab" && !key.shift || key.name === "down") {
       focusedField = Math.min(fields.length - 1, focusedField + 1);

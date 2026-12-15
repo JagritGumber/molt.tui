@@ -67,14 +67,15 @@ const SECTIONS: Record<string, Section[]> = {
   ],
   social: [
     {
-      title: "Social — Agent Controls",
+      title: "Social: Agent Controls",
       keys: [
         ["S", "start / stop agent"],
-        ["P", "post now (manual)"],
-        ["E", "engage with feed"],
-        ["H", "check home / notifications"],
-        ["Tab", "switch agent"],
-        ["j / k", "scroll activity log"],
+        ["P / E / H", "post / engage / check home"],
+        ["Tab / A", "switch panel / cycle agent"],
+        ["j / k", "scroll posts (PgUp/PgDn/g/G)"],
+        ["[ / ]", "scroll activity log"],
+        ["T / V", "teach agent / review mode"],
+        ["X / I / C", "trend tweet / thought / copy"],
       ],
     },
   ],
@@ -207,19 +208,21 @@ export function drawCheatsheet(activeScreen: string) {
   // Collect sections: global + screen-specific
   const sections = [...(SECTIONS.global || []), ...(SECTIONS[activeScreen] || [])];
 
-  // Layout — single column on small screens, two columns on wide
-  const totalWidth = Math.min(78, cols - 4);
-  const singleCol = totalWidth < 50;
-  const colWidth = singleCol ? totalWidth - 4 : Math.floor((totalWidth - 3) / 2);
-  const startCol = Math.floor((cols - totalWidth) / 2);
-
   // Calculate height
   let totalLines = 2; // title + blank
   for (const s of sections) {
     totalLines += 1 + s.keys.length + 1; // section title + keys + gap
   }
+
+  // Layout: single column on small screens, two columns on wide
+  const totalWidth = Math.min(78, cols - 4);
   const height = Math.min(totalLines + 2, rows - 4);
-  const startRow = Math.floor((rows - height) / 2);
+  if (totalWidth < 16 || height < 6) return;
+
+  const singleCol = totalWidth < 50;
+  const colWidth = singleCol ? totalWidth - 4 : Math.floor((totalWidth - 3) / 2);
+  const startCol = Math.max(1, Math.floor((cols - totalWidth) / 2));
+  const startRow = Math.max(1, Math.floor((rows - height) / 2));
 
   // Draw background
   for (let r = startRow; r < startRow + height; r++) {

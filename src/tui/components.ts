@@ -5,15 +5,19 @@ import { cursor, fg, bg, style, write, getTermSize, fitWidth, visibleLength, str
 // ── Box Drawing ──
 
 export function drawBox(row: number, col: number, width: number, height: number, title?: string) {
-  const top = "┌" + (title ? `─ ${title} ` : "") + "─".repeat(Math.max(0, width - 2 - (title ? title.length + 3 : 0))) + "┐";
-  const bottom = "└" + "─".repeat(width - 2) + "┘";
+  if (width < 2 || height < 2) return;
+  const inner = width - 2;
+  const safeTitle = title ? title.slice(0, Math.max(0, inner - 3)) : "";
+  const titlePart = safeTitle ? `─ ${safeTitle} ` : "";
+  const top = "┌" + titlePart + "─".repeat(Math.max(0, inner - titlePart.length)) + "┐";
+  const bottom = "└" + "─".repeat(inner) + "┘";
 
   cursor.to(row, col);
   write(fg.cyan + top + style.reset);
 
   for (let i = 1; i < height - 1; i++) {
     cursor.to(row + i, col);
-    write(fg.cyan + "│" + style.reset + " ".repeat(width - 2) + fg.cyan + "│" + style.reset);
+    write(fg.cyan + "│" + style.reset + " ".repeat(inner) + fg.cyan + "│" + style.reset);
   }
 
   cursor.to(row + height - 1, col);
@@ -36,14 +40,21 @@ export function drawList(
   selectedIndex: number,
   maxVisible: number
 ) {
-  const scrollOffset = Math.max(0, Math.min(selectedIndex - Math.floor(maxVisible / 2), items.length - maxVisible));
+  const safeWidth = Math.max(0, width);
+  const safeVisible = Math.max(0, maxVisible);
+  if (safeWidth === 0 || safeVisible === 0) return;
 
-  for (let i = 0; i < maxVisible; i++) {
+  const scrollOffset = Math.max(
+    0,
+    Math.min(selectedIndex - Math.floor(safeVisible / 2), Math.max(0, items.length - safeVisible)),
+  );
+
+  for (let i = 0; i < safeVisible; i++) {
     const idx = scrollOffset + i;
     cursor.to(row + i, col);
 
     if (idx >= items.length) {
-      write(" ".repeat(width));
+      write(" ".repeat(safeWidth));
       continue;
     }
 
@@ -53,18 +64,18 @@ export function drawList(
     const label = isSelected
       ? `${fg.brightWhite}${style.bold}${item.label}${style.reset}`
       : `${fg.white}${item.label}${style.reset}`;
-    const desc = item.description ? ` ${fg.gray}— ${item.description}${style.reset}` : "";
+    const desc = item.description ? ` ${fg.gray}- ${item.description}${style.reset}` : "";
 
-    write(fitWidth(prefix + label + desc, width));
+    write(fitWidth(prefix + label + desc, safeWidth));
   }
 
   // Scroll indicators
-  if (scrollOffset > 0) {
-    cursor.to(row - 1, col + width - 3);
+  if (scrollOffset > 0 && row > 1) {
+    cursor.to(row - 1, col + Math.max(0, safeWidth - 3));
     write(`${fg.gray}▲${style.reset}`);
   }
-  if (scrollOffset + maxVisible < items.length) {
-    cursor.to(row + maxVisible, col + width - 3);
+  if (scrollOffset + safeVisible < items.length) {
+    cursor.to(row + safeVisible, col + Math.max(0, safeWidth - 3));
     write(`${fg.gray}▼${style.reset}`);
   }
 }
@@ -133,20 +144,25 @@ export function drawTextArea(
   scrollOffset: number,
   title?: string
 ) {
+  const safeWidth = Math.max(0, width);
+  let safeHeight = Math.max(0, height);
+  if (safeWidth === 0 || safeHeight === 0) return;
+
   if (title) {
     cursor.to(row, col);
-    write(`${fg.gray}${title}${style.reset}`);
+    write(`${fg.gray}${title.slice(0, safeWidth)}${style.reset}`);
     row++;
-    height--;
+    safeHeight--;
   }
 
-  for (let i = 0; i < height; i++) {
+  const safeOffset = Math.max(0, scrollOffset);
+  for (let i = 0; i < safeHeight; i++) {
     cursor.to(row + i, col);
-    const lineIdx = scrollOffset + i;
+    const lineIdx = safeOffset + i;
     if (lineIdx < lines.length) {
-      write(fitWidth(lines[lineIdx]!, width));
+      write(fitWidth(lines[lineIdx]!, safeWidth));
     } else {
-      write(" ".repeat(width));
+      write(" ".repeat(safeWidth));
     }
   }
 }
@@ -198,23 +214,24 @@ export function drawHeader() {
 
 export function drawDialog(title: string, message: string, options: string[]) {
   const { rows, cols } = getTermSize();
-  const width = Math.min(60, cols - 4);
-  const height = 7;
-  const startRow = Math.floor((rows - height) / 2);
-  const startCol = Math.floor((cols - width) / 2);
+  const width = Math.min(60, Math.max(12, cols - 4));
+  const height = Math.min(7, Math.max(5, rows - 2));
+  const startRow = Math.max(1, Math.floor((rows - height) / 2));
+  const startCol = Math.max(1, Math.floor((cols - width) / 2));
 
   drawBox(startRow, startCol, width, height, title);
 
   cursor.to(startRow + 2, startCol + 2);
-  write(fitWidth(`${fg.white}${message}`, width - 4));
+  write(fitWidth(`${fg.white}${message}`, Math.max(1, width - 4)));
 
   cursor.to(startRow + 4, startCol + 2);
-  write(options.map((o, i) => `${fg.brightCyan}[${o}]${style.reset}`).join("  "));
+  write(options.map((o) => `${fg.brightCyan}[${o}]${style.reset}`).join("  "));
 }
 
 // ── Horizontal Rule ──
 
 export function drawHR(row: number, col: number, width: number) {
+  if (width <= 0) return;
   cursor.to(row, col);
   write(`${fg.gray}${"─".repeat(width)}${style.reset}`);
 }

@@ -40,7 +40,7 @@ export const createAgentScreen: Screen = {
 
   render() {
     const { cols } = getTermSize();
-    const w = cols - 6;
+    const w = Math.max(12, cols - 6);
 
     cursor.to(3, 3);
     write(`${fg.brightCyan}${style.bold}Create New Agent${style.reset}`);
@@ -56,7 +56,11 @@ export const createAgentScreen: Screen = {
   },
 
   onKey(key: KeyEvent) {
-    const field = fields[focusedField]!;
+    const field = fields[focusedField];
+    if (!field) {
+      if (key.name === "escape") app.back();
+      return;
+    }
 
     if (key.name === "tab" && !key.shift || key.name === "down") {
       focusedField = Math.min(fields.length - 1, focusedField + 1);

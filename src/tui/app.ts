@@ -4,6 +4,7 @@ import { cursor, screen, write, getTermSize, fg, style } from "./ansi.ts";
 import { startInput, stopInput, type KeyEvent } from "./input.ts";
 import { drawHeader, drawStatusBar } from "./components.ts";
 import { isCheatsheetVisible, toggleCheatsheet, drawCheatsheet } from "./cheatsheet.ts";
+import { shouldToggleCheatsheet } from "./navigation.ts";
 
 export interface Screen {
   name: string;
@@ -108,8 +109,9 @@ class App {
         this.shutdown();
         return;
       }
-      // Global: ? to toggle cheatsheet
-      if (key.name === "?" && !key.ctrl) {
+      // Global: ? to toggle cheatsheet (never steal ? from active text input)
+      const currentScreen = this.screens.get(this.activeScreen);
+      if (shouldToggleCheatsheet(key, Boolean(currentScreen?.handlesTextInput), isCheatsheetVisible())) {
         toggleCheatsheet();
         this.requestRender();
         return;
