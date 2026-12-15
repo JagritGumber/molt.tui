@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { atomicWriteJson, getConfigDir, ensureDirs } from "../utils/config.ts";
+import { createPlaybookSnapshot } from "./playbook-versioning.ts";
 import { loadPlaybook, savePlaybook } from "./twitter-playbook.ts";
 
 // A tracked tweet — maps a tweet to the pattern that generated it
@@ -121,7 +122,14 @@ export function recordMetrics(
 
 // ── Update pattern weights based on measured tweets ──
 
-export function updatePatternWeights(): { updated: number; changes: string[] } {
+export interface UpdateWeightsOptions {
+  snapshotBeforeUpdate?: boolean;
+  now?: () => Date;
+}
+
+export function updatePatternWeights(
+  options: UpdateWeightsOptions = {},
+): { updated: number; changes: string[]; snapshotVersion?: number } {
   const tweets = loadTracked();
   const measured = tweets.filter(t => t.measured);
   if (measured.length < 3) return { updated: 0, changes: [] }; // need baseline
@@ -139,6 +147,7 @@ export function updatePatternWeights(): { updated: number; changes: string[] } {
   }
 
   const playbook = loadPlaybook();
+  const preUpdateSnapshotPlaybook = structuredClone(playbook);
   const changes: string[] = [];
   let updated = 0;
 
@@ -152,21 +161,40 @@ export function updatePatternWeights(): { updated: number; changes: string[] } {
     const oldWeight = pattern.avgEngagement;
 
     if (ratio > 1.3) {
-      // Winner — boost weight (with decay to prevent runaway)
+      // Winner - boost weight (with decay to prevent runaway)
       pattern.avgEngagement = Math.min(10, oldWeight * WEIGHT_DECAY + WEIGHT_BOOST * ratio);
-      changes.push(`${patternName}: ${oldWeight.toFixed(1)} → ${pattern.avgEngagement.toFixed(1)} (winner, ${ratio.toFixed(1)}x avg)`);
+      changes.push(`${patternName}: ${oldWeight.toFixed(1)} -> ${pattern.avgEngagement.toFixed(1)} (winner, ${ratio.toFixed(1)}x avg)`);
     } else if (ratio < 0.5) {
-      // Flop — reduce weight (floor at 1 so pattern never dies completely)
+      // Flop - reduce weight (floor at 1 so pattern never dies completely)
       pattern.avgEngagement = Math.max(1, oldWeight * WEIGHT_DECAY - WEIGHT_PENALTY);
-      changes.push(`${patternName}: ${oldWeight.toFixed(1)} → ${pattern.avgEngagement.toFixed(1)} (underperformed, ${ratio.toFixed(1)}x avg)`);
+      changes.push(`${patternName}: ${oldWeight.toFixed(1)} -> ${pattern.avgEngagement.toFixed(1)} (underperformed, ${ratio.toFixed(1)}x avg)`);
     }
     // Between 0.5-1.3x = average, no change
 
     if (pattern.avgEngagement !== oldWeight) updated++;
   }
 
-  if (updated > 0) savePlaybook(playbook);
-  return { updated, changes };
+  let snapshotVersion: number | undefined;
+  if (updated > 0) {
+    if (options.snapshotBeforeUpdate ?? true) {
+      const snap = createPlaybookSnapshot({
+        playbook: preUpdateSnapshotPlaybook,
+        reason: "pre-rl-weight-update",
+        rlSummary: {
+          trackedCount: tweets.length,
+          measuredCount: measured.length,
+        },
+        now: options.now,
+      });
+      snapshotVersion = snap.version;
+    }
+    savePlaybook(playbook);
+  }
+  return {
+    updated,
+    changes,
+    ...(snapshotVersion !== undefined ? { snapshotVersion } : {}),
+  };
 }
 
 // ── Parse tweet ID from bird CLI output ──
