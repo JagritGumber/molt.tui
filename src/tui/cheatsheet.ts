@@ -1,6 +1,6 @@
 // Cheatsheet overlay — press ? from any screen to toggle
 
-import { cursor, fg, bg, style, write, getTermSize, fitWidth } from "./ansi.ts";
+import { cursor, fg, bg, style, write, getTermSize } from "./ansi.ts";
 
 interface Section {
   title: string;

@@ -1,6 +1,6 @@
 // Core TUI application - screen management, navigation, render loop
 
-import { cursor, screen, write, getTermSize, fg, style } from "./ansi.ts";
+import { cursor, screen } from "./ansi.ts";
 import { startInput, stopInput, type KeyEvent } from "./input.ts";
 import { drawHeader, drawStatusBar } from "./components.ts";
 import { isCheatsheetVisible, toggleCheatsheet, drawCheatsheet } from "./cheatsheet.ts";

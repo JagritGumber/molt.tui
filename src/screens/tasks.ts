@@ -1,7 +1,7 @@
 // Tasks screen - task planner with command bar, shortcuts, and full CRUD
 
 import { app, type Screen } from "../tui/app.ts";
-import { cursor, fg, bg, style, write, getTermSize, fitWidth, visibleLength } from "../tui/ansi.ts";
+import { cursor, fg, bg, style, write, getTermSize, fitWidth } from "../tui/ansi.ts";
 import { drawHR, drawTextInput, drawDialog } from "../tui/components.ts";
 import {
   listTasks, createTask, updateTask, deleteTask,
@@ -521,7 +521,7 @@ export const tasksScreen: Screen = {
     // Watch tasks dir for external changes (e.g. from Claude Code instances)
     try {
       const dir = getTasksDir();
-      fileWatcher = watch(dir, { persistent: false }, (event, filename) => {
+      fileWatcher = watch(dir, { persistent: false }, (_event, filename) => {
         if (filename?.endsWith(".json") && mode === "list") {
           reload();
           app.requestRender();

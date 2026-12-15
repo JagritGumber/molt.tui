@@ -89,7 +89,7 @@ export function drawTextInput(
   value: string,
   label: string,
   focused: boolean,
-  cursorPos?: number
+  _cursorPos?: number
 ) {
   // Hard-cap width to terminal to prevent any wrapping
   const { cols } = getTermSize();

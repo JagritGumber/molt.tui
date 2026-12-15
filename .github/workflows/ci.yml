@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   typescript:
-    name: TypeScript (typecheck + bun test)
+    name: TypeScript (typecheck + lint + bun test)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -27,6 +27,9 @@ jobs:
 
       - name: Typecheck
         run: bun run typecheck
+
+      - name: Strict TypeScript lint and format check
+        run: bun run lint
 
       - name: Run Bun tests
         run: bun test
@@ -46,5 +49,8 @@ jobs:
       - name: Lint Python with ruff
         run: uv run --frozen ruff check .
 
+      - name: Check Python formatting with ruff
+        run: uv run --frozen ruff format --check .
+
       - name: Run offline pytest suite
-        run: uv run --frozen pytest evals/test_offline_pipeline.py evals/test_engine.py evals/test_quality.py evals/test_scheduler.py -m "not slow" -v
+        run: uv run --frozen pytest evals/test_offline_pipeline.py evals/test_engine.py evals/test_quality.py evals/test_scheduler.py evals/test_post.py evals/test_engagement.py -m "not slow" -v
