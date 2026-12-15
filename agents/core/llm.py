@@ -41,7 +41,9 @@ def _extract_json_object(text: str) -> Optional[dict]:
 
 
 class LLMClient:
-    def __init__(self, api_url: str = None, api_key: str = None, model: str = None, provider: str = None):
+    def __init__(
+        self, api_url: str = None, api_key: str = None, model: str = None, provider: str = None
+    ):
         self.provider = provider or _detect_provider()
 
         if self.provider == "codex":
@@ -53,7 +55,9 @@ class LLMClient:
             self.api_key = api_key or get_zai_key()
             self.model = model or get_zai_model()
 
-    def _build_body(self, prompt: str, max_tokens: int, temperature: float, json_mode: bool = False) -> dict:
+    def _build_body(
+        self, prompt: str, max_tokens: int, temperature: float, json_mode: bool = False
+    ) -> dict:
         body = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
@@ -67,7 +71,9 @@ class LLMClient:
             body["response_format"] = {"type": "json_object"}
         return body
 
-    async def generate(self, prompt: str, timeout: int = 15, max_tokens: int = 300, temperature: float = 0.9) -> Optional[str]:
+    async def generate(
+        self, prompt: str, timeout: int = 15, max_tokens: int = 300, temperature: float = 0.9
+    ) -> Optional[str]:
         """Generate text. Returns None on failure (never raises, never hangs)."""
         if not self.api_key:
             return None
@@ -76,7 +82,10 @@ class LLMClient:
             req = urllib.request.Request(
                 self.api_url,
                 data=json.dumps(body).encode(),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"},
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
             )
             resp = urllib.request.urlopen(req, timeout=timeout)
             data = json.loads(resp.read())
@@ -84,7 +93,9 @@ class LLMClient:
         except Exception:
             return None
 
-    async def generate_json(self, prompt: str, timeout: int = 35, max_tokens: int = 2800, temperature: float = 0.9) -> Optional[dict]:
+    async def generate_json(
+        self, prompt: str, timeout: int = 35, max_tokens: int = 2800, temperature: float = 0.9
+    ) -> Optional[dict]:
         """Generate JSON response. Returns None on failure."""
         if not self.api_key:
             return None
@@ -93,7 +104,10 @@ class LLMClient:
             req = urllib.request.Request(
                 self.api_url,
                 data=json.dumps(body).encode(),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"},
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
             )
             resp = urllib.request.urlopen(req, timeout=timeout)
             data = json.loads(resp.read())

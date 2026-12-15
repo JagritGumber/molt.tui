@@ -20,8 +20,33 @@ SIGNALS_FILE = HOME_DIR / "x-signals.json"
 TRENDS_FILE = HOME_DIR / "x-trends.json"
 
 STOPWORDS = {
-    "the", "and", "for", "that", "with", "this", "from", "have", "just", "they", "their", "about", "would", "could",
-    "should", "there", "after", "before", "while", "still", "when", "where", "more", "into", "using", "used", "your",
+    "the",
+    "and",
+    "for",
+    "that",
+    "with",
+    "this",
+    "from",
+    "have",
+    "just",
+    "they",
+    "their",
+    "about",
+    "would",
+    "could",
+    "should",
+    "there",
+    "after",
+    "before",
+    "while",
+    "still",
+    "when",
+    "where",
+    "more",
+    "into",
+    "using",
+    "used",
+    "your",
 }
 
 
@@ -64,10 +89,20 @@ def _creator_relevance(sig: dict) -> float:
     text = f"{sig.get('title', '')} {sig.get('text', '')}".lower()
     score = 0.2
     boosts = {
-        "build": 0.15, "builder": 0.15, "founder": 0.15, "startup": 0.12,
-        "ship": 0.18, "product": 0.14, "workflow": 0.14, "tool": 0.12,
-        "agent": 0.12, "video": 0.10, "demo": 0.15, "open source": 0.12,
-        "github": 0.10, "launch": 0.10,
+        "build": 0.15,
+        "builder": 0.15,
+        "founder": 0.15,
+        "startup": 0.12,
+        "ship": 0.18,
+        "product": 0.14,
+        "workflow": 0.14,
+        "tool": 0.12,
+        "agent": 0.12,
+        "video": 0.10,
+        "demo": 0.15,
+        "open source": 0.12,
+        "github": 0.10,
+        "launch": 0.10,
     }
     for needle, weight in boosts.items():
         if needle in text:
@@ -85,11 +120,20 @@ def _mode_scores(sig: dict) -> dict:
     creating = 0.25 + 0.40 * creator
     knowledge = 0.20 + 0.20 * creator
 
-    if any(x in text for x in ["launch", "release", "introducing", "viral", "hot", "breakthrough", "new model"]):
+    if any(
+        x in text
+        for x in ["launch", "release", "introducing", "viral", "hot", "breakthrough", "new model"]
+    ):
         fomo += 0.18
-    if any(x in text for x in ["tool", "workflow", "build", "ship", "api", "sdk", "open source", "repo"]):
+    if any(
+        x in text
+        for x in ["tool", "workflow", "build", "ship", "api", "sdk", "open source", "repo"]
+    ):
         creating += 0.20
-    if any(x in text for x in ["paper", "research", "benchmark", "understanding", "why", "guide", "explains"]):
+    if any(
+        x in text
+        for x in ["paper", "research", "benchmark", "understanding", "why", "guide", "explains"]
+    ):
         knowledge += 0.18
 
     if sig.get("source_type") in ("news", "rss"):
@@ -134,7 +178,11 @@ def analyze() -> dict:
         tags = Counter()
         sample_titles = []
         sample_urls = []
-        for sig in sorted(items, key=lambda s: (s.get("growth_hint", 0), -float(s.get("freshness_hours", 9999))), reverse=True)[:8]:
+        for sig in sorted(
+            items,
+            key=lambda s: (s.get("growth_hint", 0), -float(s.get("freshness_hours", 9999))),
+            reverse=True,
+        )[:8]:
             for mode, score in _mode_scores(sig).items():
                 mode_totals[mode] += score
             author_counts[sig.get("author") or "unknown"] += 1
@@ -147,33 +195,39 @@ def analyze() -> dict:
 
         best_mode = mode_totals.most_common(1)[0][0] if mode_totals else "Knowledge"
         score = round(
-            0.30 * freshness +
-            0.25 * min(source_diversity / 3.0, 1.0) +
-            0.20 * min(growth / 6.0, 1.0) +
-            0.15 * creator +
-            0.10 * size_boost,
+            0.30 * freshness
+            + 0.25 * min(source_diversity / 3.0, 1.0)
+            + 0.20 * min(growth / 6.0, 1.0)
+            + 0.15 * creator
+            + 0.10 * size_boost,
             3,
         )
-        trends.append({
-            "trend_key": key,
-            "score": score,
-            "signal_count": len(items),
-            "source_diversity": source_diversity,
-            "creator_relevance": round(creator, 3),
-            "freshness_score": round(freshness, 3),
-            "growth_score": round(min(growth / 6.0, 1.0), 3),
-            "recommended_mode": best_mode,
-            "mode_scores": dict(mode_totals),
-            "tags": [t for t, _ in tags.most_common(8)],
-            "top_authors": [a for a, _ in author_counts.most_common(5)],
-            "sample_titles": sample_titles[:5],
-            "sample_urls": sample_urls[:5],
-            "creator_angle": build_creator_angle(best_mode, key, sample_titles[:2], [t for t, _ in tags.most_common(4)]),
-            "ttl_minutes": ttl_minutes(best_mode, freshness),
-        })
+        trends.append(
+            {
+                "trend_key": key,
+                "score": score,
+                "signal_count": len(items),
+                "source_diversity": source_diversity,
+                "creator_relevance": round(creator, 3),
+                "freshness_score": round(freshness, 3),
+                "growth_score": round(min(growth / 6.0, 1.0), 3),
+                "recommended_mode": best_mode,
+                "mode_scores": dict(mode_totals),
+                "tags": [t for t, _ in tags.most_common(8)],
+                "top_authors": [a for a, _ in author_counts.most_common(5)],
+                "sample_titles": sample_titles[:5],
+                "sample_urls": sample_urls[:5],
+                "creator_angle": build_creator_angle(
+                    best_mode, key, sample_titles[:2], [t for t, _ in tags.most_common(4)]
+                ),
+                "ttl_minutes": ttl_minutes(best_mode, freshness),
+            }
+        )
 
     trends.sort(key=lambda t: (t["score"], t["creator_relevance"], t["signal_count"]), reverse=True)
-    recommended_accounts = recommend_accounts(payload.get("stats", {}).get("x_authors_seen", {}), trends)
+    recommended_accounts = recommend_accounts(
+        payload.get("stats", {}).get("x_authors_seen", {}), trends
+    )
     out = {
         "generated_at": int(time.time()),
         "generated_time": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -212,29 +266,42 @@ def recommend_accounts(author_counts: dict, trends: list[dict]) -> list[dict]:
         if any(author in trend.get("top_authors", []) for trend in trends[:10]):
             value = round(min(value + 0.15, 1.0), 3)
             reason = "appeared repeatedly and sits inside current high-scoring trends"
-        recommendations.append({
-            "author": author,
-            "watch_score": value,
-            "reason": reason,
-            "linked_trends": [k for k in trend_keys if author in next((t.get("top_authors", []) for t in trends if t["trend_key"] == k), [])][:4],
-        })
+        recommendations.append(
+            {
+                "author": author,
+                "watch_score": value,
+                "reason": reason,
+                "linked_trends": [
+                    k
+                    for k in trend_keys
+                    if author
+                    in next((t.get("top_authors", []) for t in trends if t["trend_key"] == k), [])
+                ][:4],
+            }
+        )
     return recommendations
 
 
 def main() -> int:
     out = analyze()
-    print(json.dumps({
-        "trend_count": out.get("trend_count", 0),
-        "path": str(TRENDS_FILE),
-        "top_trends": [
+    print(
+        json.dumps(
             {
-                "trend": t["trend_key"],
-                "score": t["score"],
-                "mode": t["recommended_mode"],
-            }
-            for t in out.get("trends", [])[:5]
-        ],
-    }, indent=2, ensure_ascii=False))
+                "trend_count": out.get("trend_count", 0),
+                "path": str(TRENDS_FILE),
+                "top_trends": [
+                    {
+                        "trend": t["trend_key"],
+                        "score": t["score"],
+                        "mode": t["recommended_mode"],
+                    }
+                    for t in out.get("trends", [])[:5]
+                ],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 

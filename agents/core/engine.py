@@ -37,9 +37,9 @@ from agents.core.signals import SignalFeeder
 from agents.core.trends import TrendAnalyzer
 
 # ── Constants ──
-STRONG_THRESHOLD = 5.0   # Minimum heuristic quality to queue (flags still block)
-MAX_QUEUE_SIZE = 5        # Don't queue more than this many drafts
-LOG_MAX_ENTRIES = 500     # Trim log file
+STRONG_THRESHOLD = 5.0  # Minimum heuristic quality to queue (flags still block)
+MAX_QUEUE_SIZE = 5  # Don't queue more than this many drafts
+LOG_MAX_ENTRIES = 500  # Trim log file
 
 
 def _log(msg: str):
@@ -112,6 +112,7 @@ class Engine:
             return self._media_picker(draft)
         try:
             from agents.core.media import pick_media_for_draft
+
             return pick_media_for_draft(draft)
         except ImportError:
             if self.dry_run:
@@ -124,6 +125,7 @@ class Engine:
             return None
         if self._browser is None:
             from agents.core.browser import BrowserManager
+
             self._browser = BrowserManager(cdp_port=self.cdp_port, cdp_host=self.cdp_host)
             await self._browser.connect()
         return self._browser
@@ -136,6 +138,7 @@ class Engine:
             mgr = await self._get_browser()
             if mgr and mgr.browser:
                 from agents.core.twitter import TwitterPage
+
                 self._twitter = TwitterPage(mgr.browser)
         return self._twitter
 
@@ -148,15 +151,21 @@ class Engine:
         _log(f"TRENDS: got {len(signals)} signals")
 
         trends = self.analyzer.analyze(signals)
-        _log(f"TRENDS: {len(trends)} trends, top={trends[0]['key'] if trends else 'none'} ({trends[0]['score']:.2f})" if trends else "TRENDS: no trends")
+        _log(
+            f"TRENDS: {len(trends)} trends, top={trends[0]['key'] if trends else 'none'} ({trends[0]['score']:.2f})"
+            if trends
+            else "TRENDS: no trends"
+        )
 
-        self._append_log({
-            "type": "analyze_trends",
-            "signal_count": len(signals),
-            "trend_count": len(trends),
-            "top_trend": trends[0]["key"] if trends else None,
-            "top_score": trends[0]["score"] if trends else 0,
-        })
+        self._append_log(
+            {
+                "type": "analyze_trends",
+                "signal_count": len(signals),
+                "trend_count": len(trends),
+                "top_trend": trends[0]["key"] if trends else None,
+                "top_score": trends[0]["score"] if trends else 0,
+            }
+        )
 
         # If queue is low and no recent post, generate a draft
         raw_queue = load_json(self._drafts_file(), [])
@@ -165,7 +174,9 @@ class Engine:
 
         # Check if we posted recently (don't over-generate)
         raw_history = load_json(self._post_history(), [])
-        history = [h for h in raw_history if isinstance(h, dict)] if isinstance(raw_history, list) else []
+        history = (
+            [h for h in raw_history if isinstance(h, dict)] if isinstance(raw_history, list) else []
+        )
         last_posted = max((h.get("posted_at", 0) for h in history), default=0) if history else 0
         hours_since_post = (int(time.time()) - last_posted) / 3600 if last_posted else 999
 
@@ -186,7 +197,7 @@ class Engine:
             d = await self.drafter.generate(trend)
             if d:
                 drafts.append(d)
-            _log(f"DRAFT: {i+1}/3 generated")
+            _log(f"DRAFT: {i + 1}/3 generated")
 
         if not drafts:
             _log("DRAFT: all generations failed")
@@ -196,7 +207,9 @@ class Engine:
         best = max(scored, key=lambda d: d.get("overall", 0))
         quality = self.scorer.score(best)
 
-        _log(f"DRAFT: best score={best.get('overall', 0):.1f}, quality={quality['overall']:.1f}, flags={quality['flags']}")
+        _log(
+            f"DRAFT: best score={best.get('overall', 0):.1f}, quality={quality['overall']:.1f}, flags={quality['flags']}"
+        )
 
         llm_score = best.get("overall", 0)
         # Dual gate: heuristic must pass threshold AND no flags, LLM must score >= 6
@@ -212,13 +225,15 @@ class Engine:
 
             self.drafter.queue_draft(best, trend=trend)
             _log(f"DRAFT: queued '{best['text'][:60]}...'")
-            self._append_log({
-                "type": "draft_queued",
-                "trend_key": trend["key"],
-                "text_preview": best["text"][:80],
-                "quality_score": quality["overall"],
-                "llm_score": llm_score,
-            })
+            self._append_log(
+                {
+                    "type": "draft_queued",
+                    "trend_key": trend["key"],
+                    "text_preview": best["text"][:80],
+                    "quality_score": quality["overall"],
+                    "llm_score": llm_score,
+                }
+            )
         else:
             reasons = []
             if not passes_heuristic:
@@ -228,19 +243,23 @@ class Engine:
             if not passes_llm:
                 reasons.append(f"llm={llm_score:.1f}<6.0")
             _log(f"DRAFT: rejected ({', '.join(reasons)})")
-            self._append_log({
-                "type": "draft_rejected",
-                "trend_key": trend["key"],
-                "quality_score": quality["overall"],
-                "llm_score": llm_score,
-                "flags": quality["flags"],
-            })
+            self._append_log(
+                {
+                    "type": "draft_rejected",
+                    "trend_key": trend["key"],
+                    "quality_score": quality["overall"],
+                    "llm_score": llm_score,
+                    "flags": quality["flags"],
+                }
+            )
 
     async def task_post(self):
         """Post the next queued draft."""
         # Check when we last posted (survives restarts)
         raw_history = load_json(self._post_history(), [])
-        history = [h for h in raw_history if isinstance(h, dict)] if isinstance(raw_history, list) else []
+        history = (
+            [h for h in raw_history if isinstance(h, dict)] if isinstance(raw_history, list) else []
+        )
         now_ts = int(time.time())
         if history:
             last_posted = max((h.get("posted_at", 0) for h in history), default=0)
@@ -255,7 +274,11 @@ class Engine:
         idx = -1
 
         for i, d in enumerate(queue):
-            if isinstance(d, dict) and d.get("status") == "queued" and d.get("not_before", 0) <= now_ts:
+            if (
+                isinstance(d, dict)
+                and d.get("status") == "queued"
+                and d.get("not_before", 0) <= now_ts
+            ):
                 draft = d
                 idx = i
                 break
@@ -290,21 +313,25 @@ class Engine:
                 save_json(self._drafts_file(), queue)
                 # Save to persistent history (survives restarts)
                 history = load_json(self._post_history(), [])
-                history.append({
-                    "text": draft["text"],
-                    "posted_at": post_time,
-                    "draft_id": draft.get("draft_id", ""),
-                    "trend_key": draft.get("trend_key", ""),
-                })
+                history.append(
+                    {
+                        "text": draft["text"],
+                        "posted_at": post_time,
+                        "draft_id": draft.get("draft_id", ""),
+                        "trend_key": draft.get("trend_key", ""),
+                    }
+                )
                 if len(history) > 200:
                     history = history[-200:]
                 save_json(self._post_history(), history)
                 _log("POST: success!")
-                self._append_log({
-                    "type": "post_success",
-                    "text_preview": draft["text"][:80],
-                    "draft_id": draft.get("draft_id", ""),
-                })
+                self._append_log(
+                    {
+                        "type": "post_success",
+                        "text_preview": draft["text"][:80],
+                        "draft_id": draft.get("draft_id", ""),
+                    }
+                )
             else:
                 queue[idx]["status"] = "failed"
                 save_json(self._drafts_file(), queue)
@@ -355,11 +382,13 @@ class Engine:
                 await asyncio.sleep(random.uniform(5, 15))
 
             _log(f"ENGAGE: session done, {actions} actions in {duration_min} min")
-            self._append_log({
-                "type": "engage_done",
-                "actions": actions,
-                "duration_min": duration_min,
-            })
+            self._append_log(
+                {
+                    "type": "engage_done",
+                    "actions": actions,
+                    "duration_min": duration_min,
+                }
+            )
         except Exception as e:
             _log(f"ENGAGE: error - {e}")
             self._append_log({"type": "engage_error", "error": str(e)})
@@ -371,6 +400,7 @@ class Engine:
         _log("REELS: discovering from Instagram feed...")
         try:
             from agents.core.reels import discover_reels_via_cdp
+
             mgr = await self._get_browser()
             if mgr:
                 urls = await discover_reels_via_cdp(cdp_host=mgr.cdp_host, cdp_port=mgr.cdp_port)
@@ -383,6 +413,7 @@ class Engine:
     async def task_download_reels(self):
         """Download discovered reels via yt-dlp."""
         from agents.core.reels import discover_reels, download_reel
+
         urls = discover_reels(count=2)
         if not urls:
             _log("REELS: no new reels to download")
@@ -457,12 +488,14 @@ class Engine:
                 mark_posted(unposted[0])
                 post_time = int(time.time())
                 history = load_json(self._post_history(), [])
-                history.append({
-                    "text": caption,
-                    "media_path": video_path,
-                    "posted_at": post_time,
-                    "type": "reel",
-                })
+                history.append(
+                    {
+                        "text": caption,
+                        "media_path": video_path,
+                        "posted_at": post_time,
+                        "type": "reel",
+                    }
+                )
                 if len(history) > 200:
                     history = history[-200:]
                 save_json(self._post_history(), history)
@@ -507,7 +540,14 @@ class Engine:
                 continue
 
             # Check what's due - reels pipeline runs alongside original tasks
-            all_tasks = ("analyze_trends", "discover_reels", "download_reels", "post_reel", "post", "engage")
+            all_tasks = (
+                "analyze_trends",
+                "discover_reels",
+                "download_reels",
+                "post_reel",
+                "post",
+                "engage",
+            )
             for task_type in all_tasks:
                 if self.scheduler.can_run(task_type, now):
                     self.scheduler.record_task(task_type, now)
@@ -516,11 +556,13 @@ class Engine:
                         await handler()
                     except Exception as e:
                         _log(f"ERROR in {task_type}: {e}")
-                        self._append_log({
-                            "type": "task_error",
-                            "task_type": task_type,
-                            "error": str(e),
-                        })
+                        self._append_log(
+                            {
+                                "type": "task_error",
+                                "task_type": task_type,
+                                "error": str(e),
+                            }
+                        )
 
             # Tick with jitter
             tick = random.uniform(30, 90)

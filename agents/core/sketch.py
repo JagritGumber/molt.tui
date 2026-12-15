@@ -46,7 +46,9 @@ def _bold(size: int):
 
 def _draw_box(draw, x, y, w, h, label, sublabel=None, radius=8):
     """Rounded rect with label."""
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=radius, fill=BOX_BG, outline=BOX_BORDER, width=2)
+    draw.rounded_rectangle(
+        [x, y, x + w, y + h], radius=radius, fill=BOX_BG, outline=BOX_BORDER, width=2
+    )
     f = _font(15)
     bbox = f.getbbox(label)
     lw = bbox[2] - bbox[0]
@@ -103,6 +105,7 @@ def diagram_flow(steps: list[str], title: str = "", sublabels: list[str] = None)
             _draw_arrow(draw, x + box_w + 4, y + box_h // 2, x + box_w + gap - 4, y + box_h // 2)
 
     import time as _t
+
     path = IMAGE_DIR / f"diagram-{int(_t.time())}.png"
     img.save(path, "PNG")
     return path
@@ -146,14 +149,26 @@ def diagram_arch(title: str = "agent loop") -> Path:
     draw.text((90, 175), "feedback", fill=TEXT_DIM, font=_font(11))
 
     import time as _t
+
     path = IMAGE_DIR / f"diagram-{int(_t.time())}.png"
     img.save(path, "PNG")
     return path
 
 
-def diagram_compare(left: str, right: str, left_items: list[str], right_items: list[str], title: str = "") -> Path:
+def diagram_compare(
+    left: str, right: str, left_items: list[str], right_items: list[str], title: str = ""
+) -> Path:
     """Side-by-side comparison diagram."""
-    width, height = 620, max(200, 80 + len(max(left_items, right_items, key=len)) * 0 + max(len(left_items), len(right_items)) * 28 + 100)
+    width, height = (
+        620,
+        max(
+            200,
+            80
+            + len(max(left_items, right_items, key=len)) * 0
+            + max(len(left_items), len(right_items)) * 28
+            + 100,
+        ),
+    )
     img = Image.new("RGB", (width, height), BG)
     draw = ImageDraw.Draw(img)
 
@@ -183,6 +198,7 @@ def diagram_compare(left: str, right: str, left_items: list[str], right_items: l
         y += 26
 
     import time as _t
+
     path = IMAGE_DIR / f"diagram-{int(_t.time())}.png"
     img.save(path, "PNG")
     return path
@@ -213,6 +229,7 @@ def diagram_stack(title: str, layers: list[str]) -> Path:
             _draw_arrow(draw, x + box_w // 2, y + box_h + 2, x + box_w // 2, y + box_h + gap - 2)
 
     import time as _t
+
     path = IMAGE_DIR / f"diagram-{int(_t.time())}.png"
     img.save(path, "PNG")
     return path

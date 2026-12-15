@@ -3,7 +3,7 @@ import asyncio
 
 from x_browser import launch_browser
 
-JS = r'''
+JS = r"""
 JSON.stringify((() => {
   const pick = (els) => Array.from(els).map((el, i) => {
     const r = el.getBoundingClientRect();
@@ -33,19 +33,21 @@ JSON.stringify((() => {
     dialogs: pick(document.querySelectorAll('[role="dialog"]')),
   };
 })())
-'''
+"""
+
 
 async def main():
     browser = await launch_browser(headless=False)
-    page = await browser.get('https://x.com/home')
+    page = await browser.get("https://x.com/home")
     await asyncio.sleep(8)
     btn = await page.query_selector('[data-testid="SideNav_NewTweet_Button"]')
-    print('btn', bool(btn))
+    print("btn", bool(btn))
     if btn:
         await btn.click()
     await asyncio.sleep(5)
     raw = await page.evaluate(JS)
     print(raw)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     asyncio.run(main())

@@ -6,7 +6,7 @@ from x_browser import launch_browser
 
 TEST_TEXT = "draftjs probe text from hermes"
 
-JS_STATE = r'''
+JS_STATE = r"""
 JSON.stringify((() => {
   const el = document.querySelector('[data-testid="tweetTextarea_0"][contenteditable="true"]');
   const side = document.querySelector('[data-testid="SideNav_NewTweet_Button"]');
@@ -20,9 +20,9 @@ JSON.stringify((() => {
     text: el ? (el.innerText || el.textContent || '').trim() : ''
   };
 })())
-'''
+"""
 
-JS_INSERT_TMPL = r'''
+JS_INSERT_TMPL = r"""
 JSON.stringify((() => {
   const text = __TEXT__;
   const el = document.querySelector('[data-testid="tweetTextarea_0"][contenteditable="true"]');
@@ -40,11 +40,12 @@ JSON.stringify((() => {
   try { el.dispatchEvent(new InputEvent('input', {bubbles:true, cancelable:true, inputType:'insertText', data:text})); } catch (e) {}
   return {ok:true, exec_ok:execOk, text:(el.innerText || el.textContent || '').trim(), html:el.innerHTML};
 })())
-'''
+"""
+
 
 async def main():
     browser = await launch_browser(headless=False)
-    page = await browser.get('https://x.com/home')
+    page = await browser.get("https://x.com/home")
     await asyncio.sleep(6)
     try:
         await page.reload()
@@ -53,7 +54,7 @@ async def main():
     await asyncio.sleep(10)
 
     state = await page.evaluate(JS_STATE)
-    print('STATE1', state)
+    print("STATE1", state)
 
     side = await page.query_selector('[data-testid="SideNav_NewTweet_Button"]')
     if side:
@@ -61,13 +62,13 @@ async def main():
             await side.click()
             await asyncio.sleep(4)
         except Exception as e:
-            print('SIDE_CLICK_ERR', repr(e))
+            print("SIDE_CLICK_ERR", repr(e))
 
     state2 = await page.evaluate(JS_STATE)
-    print('STATE2', state2)
+    print("STATE2", state2)
 
     el = await page.query_selector('[data-testid="tweetTextarea_0"][contenteditable="true"]')
-    print('ELEMENT', bool(el))
+    print("ELEMENT", bool(el))
     if el:
         try:
             await el.click()
@@ -75,16 +76,17 @@ async def main():
             await el.send_keys(TEST_TEXT)
             await asyncio.sleep(2)
             after_keys = await page.evaluate(JS_STATE)
-            print('AFTER_SEND_KEYS', after_keys)
+            print("AFTER_SEND_KEYS", after_keys)
         except Exception as e:
-            print('SEND_KEYS_ERR', repr(e))
+            print("SEND_KEYS_ERR", repr(e))
 
-    js_insert = JS_INSERT_TMPL.replace('__TEXT__', json.dumps(TEST_TEXT))
+    js_insert = JS_INSERT_TMPL.replace("__TEXT__", json.dumps(TEST_TEXT))
     after_js = await page.evaluate(js_insert)
-    print('AFTER_JS', after_js)
+    print("AFTER_JS", after_js)
 
     state3 = await page.evaluate(JS_STATE)
-    print('STATE3', state3)
+    print("STATE3", state3)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     asyncio.run(main())

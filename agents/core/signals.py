@@ -72,13 +72,12 @@ def _parse_rss_items(xml: str, source: str) -> list[dict]:
     items = []
     # Try Atom <entry> first, then RSS <item>
     for tag in ("entry", "item"):
-        pattern = re.compile(
-            rf"<{tag}[^>]*>(.*?)</{tag}>", re.DOTALL
-        )
+        pattern = re.compile(rf"<{tag}[^>]*>(.*?)</{tag}>", re.DOTALL)
         for match in pattern.findall(xml):
             title_m = re.search(r"<title[^>]*>(.*?)</title>", match, re.DOTALL)
-            link_m = re.search(r'<link[^>]*href="([^"]*)"', match) or \
-                     re.search(r"<link[^>]*>(.*?)</link>", match, re.DOTALL)
+            link_m = re.search(r'<link[^>]*href="([^"]*)"', match) or re.search(
+                r"<link[^>]*>(.*?)</link>", match, re.DOTALL
+            )
             title = (title_m.group(1) if title_m else "").strip()
             title = re.sub(r"<!\[CDATA\[|\]\]>", "", title).strip()
             title = html.unescape(title)
@@ -89,7 +88,8 @@ def _parse_rss_items(xml: str, source: str) -> list[dict]:
                 text = title
                 desc_m = re.search(
                     r"<(?:description|summary|content)[^>]*>(.*?)</(?:description|summary|content)>",
-                    match, re.DOTALL,
+                    match,
+                    re.DOTALL,
                 )
                 if desc_m:
                     desc = re.sub(r"<!\[CDATA\[|\]\]>", "", desc_m.group(1))
@@ -98,20 +98,22 @@ def _parse_rss_items(xml: str, source: str) -> list[dict]:
                     if desc:
                         text = f"{title}. {desc[:500]}"
 
-                items.append({
-                    "id": _sig_id(source, title),
-                    "source": source,
-                    "source_type": "rss",
-                    "author": source,
-                    "title": title[:220],
-                    "text": text[:1400],
-                    "url": url,
-                    "timestamp": int(time.time()),
-                    "freshness_hours": 0,
-                    "tags": _infer_tags(text),
-                    "growth_hint": 0.3,
-                    "raw": {},
-                })
+                items.append(
+                    {
+                        "id": _sig_id(source, title),
+                        "source": source,
+                        "source_type": "rss",
+                        "author": source,
+                        "title": title[:220],
+                        "text": text[:1400],
+                        "url": url,
+                        "timestamp": int(time.time()),
+                        "freshness_hours": 0,
+                        "tags": _infer_tags(text),
+                        "growth_hint": 0.3,
+                        "raw": {},
+                    }
+                )
     return items[:8]  # Max 8 per feed
 
 
@@ -124,9 +126,7 @@ class SignalFeeder:
         signals = []
 
         # ── Hacker News ──
-        hn_data = _fetch_json(
-            "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=15"
-        )
+        hn_data = _fetch_json("https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=15")
         if hn_data and "hits" in hn_data:
             now = time.time()
             for hit in hn_data["hits"][:15]:
@@ -136,21 +136,26 @@ class SignalFeeder:
                 ts = hit.get("created_at_i") or int(now)
                 story_text = (hit.get("story_text") or "")[:500]
                 text = f"{title}. {story_text}" if story_text else title
-                item_url = hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"
-                signals.append({
-                    "id": _sig_id("hacker-news", title),
-                    "source": "hacker-news",
-                    "source_type": "news",
-                    "author": hit.get("author") or "",
-                    "title": title[:220],
-                    "text": text[:1400],
-                    "url": item_url,
-                    "timestamp": ts,
-                    "freshness_hours": round((now - ts) / 3600, 1),
-                    "tags": _infer_tags(text),
-                    "growth_hint": min(1.0, (hit.get("points", 0) or 0) / 500),
-                    "raw": {},
-                })
+                item_url = (
+                    hit.get("url")
+                    or f"https://news.ycombinator.com/item?id={hit.get('objectID', '')}"
+                )
+                signals.append(
+                    {
+                        "id": _sig_id("hacker-news", title),
+                        "source": "hacker-news",
+                        "source_type": "news",
+                        "author": hit.get("author") or "",
+                        "title": title[:220],
+                        "text": text[:1400],
+                        "url": item_url,
+                        "timestamp": ts,
+                        "freshness_hours": round((now - ts) / 3600, 1),
+                        "tags": _infer_tags(text),
+                        "growth_hint": min(1.0, (hit.get("points", 0) or 0) / 500),
+                        "raw": {},
+                    }
+                )
 
         # ── RSS feeds ──
         for source, url in RSS_FEEDS.items():
@@ -168,10 +173,13 @@ class SignalFeeder:
                 deduped.append(s)
 
         # Save to disk
-        save_json(self._signals_file or SIGNALS_FILE, {
-            "generated_at": int(time.time()),
-            "count": len(deduped),
-            "signals": deduped[:200],
-        })
+        save_json(
+            self._signals_file or SIGNALS_FILE,
+            {
+                "generated_at": int(time.time()),
+                "count": len(deduped),
+                "signals": deduped[:200],
+            },
+        )
 
         return deduped[:200]

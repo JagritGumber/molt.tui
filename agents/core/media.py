@@ -107,7 +107,11 @@ CODE_SNIPPETS = [
 def _has_custom_clips() -> bool:
     if not CLIPS_DIR.exists():
         return False
-    clips = list(CLIPS_DIR.glob("*.mp4")) + list(CLIPS_DIR.glob("*.webm")) + list(CLIPS_DIR.glob("*.mov"))
+    clips = (
+        list(CLIPS_DIR.glob("*.mp4"))
+        + list(CLIPS_DIR.glob("*.webm"))
+        + list(CLIPS_DIR.glob("*.mov"))
+    )
     return len(clips) > 0
 
 
@@ -137,6 +141,7 @@ def pick_media_for_draft(draft: dict) -> str:
     if _has_custom_clips() and random.random() < 0.4:
         try:
             from agents.core.video import make_video_for_draft
+
             path = make_video_for_draft(draft)
             if path:
                 return str(path)
@@ -144,8 +149,31 @@ def pick_media_for_draft(draft: dict) -> str:
             pass
 
     # Image selection based on content
-    build_words = {"built", "shipped", "deploy", "compile", "rust", "python", "agent", "engine", "benchmark", "test", "pass"}
-    opinion_words = {"every", "just", "why", "stop", "nobody", "wrapper", "stupid", "sick", "hate", "love"}
+    build_words = {
+        "built",
+        "shipped",
+        "deploy",
+        "compile",
+        "rust",
+        "python",
+        "agent",
+        "engine",
+        "benchmark",
+        "test",
+        "pass",
+    }
+    opinion_words = {
+        "every",
+        "just",
+        "why",
+        "stop",
+        "nobody",
+        "wrapper",
+        "stupid",
+        "sick",
+        "hate",
+        "love",
+    }
     metric_words = {"signals", "trends", "score", "passed", "failed", "percent", "%", "ms", "fps"}
 
     has_build = any(w in text.lower() for w in build_words)
@@ -153,12 +181,17 @@ def pick_media_for_draft(draft: dict) -> str:
     has_metrics = any(w in text.lower() for w in metric_words)
 
     if has_metrics:
-        return str(make_metrics_card([
-            (str(random.randint(20, 50)), "signals"),
-            (str(random.randint(10, 30)), "trends"),
-            (f"{random.uniform(6, 9):.1f}", "quality"),
-            (str(random.randint(1, 5)), "queued"),
-        ], title="moltui agent"))
+        return str(
+            make_metrics_card(
+                [
+                    (str(random.randint(20, 50)), "signals"),
+                    (str(random.randint(10, 30)), "trends"),
+                    (f"{random.uniform(6, 9):.1f}", "quality"),
+                    (str(random.randint(1, 5)), "queued"),
+                ],
+                title="moltui agent",
+            )
+        )
 
     if has_build:
         if random.random() < 0.5:
@@ -174,6 +207,7 @@ def pick_media_for_draft(draft: dict) -> str:
         if _has_custom_clips() and random.random() < 0.3:
             try:
                 from agents.core.video import make_text_video
+
                 return str(make_text_video(text, duration=6))
             except Exception:
                 pass

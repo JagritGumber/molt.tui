@@ -36,34 +36,81 @@ LEARNINGS_FILE = HOME_DIR / "x-agent-learnings.json"
 ZAI_CONFIG = HOME_DIR / "config.json"
 
 DEFAULT_CONFIG = {
-    "interests": ["AI", "databases", "postgres", "rust", "typescript", "infrastructure",
-                   "developer tools", "LLM", "open source", "performance", "systems programming"],
+    "interests": [
+        "AI",
+        "databases",
+        "postgres",
+        "rust",
+        "typescript",
+        "infrastructure",
+        "developer tools",
+        "LLM",
+        "open source",
+        "performance",
+        "systems programming",
+    ],
     "target_accounts": [
-        "mattpocockuk", "t3dotgg", "levelsio", "rauchg", "swyx",
-        "jonhoo", "andy_pavlo", "karpathy", "kelseyhightower", "dhh",
-        "ThePrimeagen", "fireship_dev",
+        "mattpocockuk",
+        "t3dotgg",
+        "levelsio",
+        "rauchg",
+        "swyx",
+        "jonhoo",
+        "andy_pavlo",
+        "karpathy",
+        "kelseyhightower",
+        "dhh",
+        "ThePrimeagen",
+        "fireship_dev",
     ],
     "seed_accounts": [
         # AI / ML
-        "karpathy", "ylecun", "goodfellow_ian", "DrJimFan", "EMostaque",
-        "ClementDelangue", "Yoshua_Bengio", "sama", "lexfridman",
-        "realGeorgeHotz", "clattner_llvm",
+        "karpathy",
+        "ylecun",
+        "goodfellow_ian",
+        "DrJimFan",
+        "EMostaque",
+        "ClementDelangue",
+        "Yoshua_Bengio",
+        "sama",
+        "lexfridman",
+        "realGeorgeHotz",
+        "clattner_llvm",
         # Dev tools / Infra
-        "rauchg", "kelseyhightower", "mitchellh", "solomonstre", "dhh", "youyuxi",
+        "rauchg",
+        "kelseyhightower",
+        "mitchellh",
+        "solomonstre",
+        "dhh",
+        "youyuxi",
         # Rust
-        "jonhoo", "ManishEarth",
+        "jonhoo",
+        "ManishEarth",
         # TypeScript / Web
-        "mattpocockuk", "t3dotgg", "ryanflorence", "kentcdodds", "dan_abramov2",
+        "mattpocockuk",
+        "t3dotgg",
+        "ryanflorence",
+        "kentcdodds",
+        "dan_abramov2",
         # Databases
-        "andy_pavlo", "mdcallag",
+        "andy_pavlo",
+        "mdcallag",
         # Indie makers
-        "levelsio", "tibo_maker", "marc_louvion", "dannypostmaa",
+        "levelsio",
+        "tibo_maker",
+        "marc_louvion",
+        "dannypostmaa",
         # Tech leaders
-        "patrickc", "paulg", "naval",
+        "patrickc",
+        "paulg",
+        "naval",
         # AI agents / dev
-        "hwchase17", "JeffDean", "Suhail",
+        "hwchase17",
+        "JeffDean",
+        "Suhail",
         # Dev content
-        "ThePrimeagen", "fireship_dev",
+        "ThePrimeagen",
+        "fireship_dev",
     ],
     "scroll_speed_min": 2.0,
     "scroll_speed_max": 8.0,
@@ -95,13 +142,15 @@ def log_action(action: str, detail: str, status: str = "ok"):
             logs = json.loads(ACTION_LOG.read_text())
         except Exception:
             logs = []
-    logs.append({
-        "time": time.strftime("%H:%M:%S"),
-        "timestamp": int(time.time()),
-        "action": action,
-        "detail": detail[:100],
-        "status": status,
-    })
+    logs.append(
+        {
+            "time": time.strftime("%H:%M:%S"),
+            "timestamp": int(time.time()),
+            "action": action,
+            "detail": detail[:100],
+            "status": status,
+        }
+    )
     if len(logs) > 500:
         logs = logs[-500:]
     ACTION_LOG.write_text(json.dumps(logs, indent=2))
@@ -124,6 +173,7 @@ def save_learnings(learnings: list[str]):
 
 
 # ── LLM Integration (Z.ai) ──
+
 
 def get_zai_config() -> tuple[str, str] | None:
     """Load Z.ai API key and model from moltui config."""
@@ -175,16 +225,19 @@ Rules for REPLY (the most valuable action — 75x engagement weight):
 
     try:
         import urllib.request
+
         req = urllib.request.Request(
             "https://api.z.ai/api/paas/v4/chat/completions",
-            data=json.dumps({
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 80,
-                "temperature": 0.9,
-                "stream": False,
-                "thinking": {"type": "disabled"},
-            }).encode(),
+            data=json.dumps(
+                {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 80,
+                    "temperature": 0.9,
+                    "stream": False,
+                    "thinking": {"type": "disabled"},
+                }
+            ).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
         )
         resp = urllib.request.urlopen(req, timeout=15)
@@ -214,9 +267,7 @@ async def llm_reflect(session_log: list[dict], learnings: list[str]) -> list[str
         return learnings
 
     key, model = zai
-    log_summary = "\n".join(
-        f"[{e['action']}] {e['detail']}" for e in session_log[-30:]
-    )
+    log_summary = "\n".join(f"[{e['action']}] {e['detail']}" for e in session_log[-30:])
 
     prompt = f"""Review this Twitter engagement session and extract 1-3 learnings.
 
@@ -224,7 +275,7 @@ SESSION LOG:
 {log_summary}
 
 EXISTING LEARNINGS:
-{chr(10).join(f'- {item}' for item in learnings[-10:]) if learnings else '(none yet)'}
+{chr(10).join(f"- {item}" for item in learnings[-10:]) if learnings else "(none yet)"}
 
 What patterns worked? What should we do more of? What should we avoid?
 Reply with 1-3 bullet points, each on its own line starting with "- ".
@@ -232,16 +283,19 @@ Keep each under 80 chars. Only write genuinely new insights, not repeats."""
 
     try:
         import urllib.request
+
         req = urllib.request.Request(
             "https://api.z.ai/api/paas/v4/chat/completions",
-            data=json.dumps({
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 150,
-                "temperature": 0.7,
-                "stream": False,
-                "thinking": {"type": "disabled"},
-            }).encode(),
+            data=json.dumps(
+                {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 150,
+                    "temperature": 0.7,
+                    "stream": False,
+                    "thinking": {"type": "disabled"},
+                }
+            ).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
         )
         resp = urllib.request.urlopen(req, timeout=15)
@@ -266,6 +320,7 @@ Keep each under 80 chars. Only write genuinely new insights, not repeats."""
 
 
 # ── Human-like behavior ──
+
 
 async def human_delay(min_s: float = 0.5, max_s: float = 2.0):
     await asyncio.sleep(random.uniform(min_s, max_s))
@@ -293,7 +348,7 @@ async def send_page_shortcut(page, key: str) -> bool:
     like bookmark/like/reply.
     """
     try:
-        body = await page.query_selector('body')
+        body = await page.query_selector("body")
         if not body:
             return False
         await body.focus()
@@ -306,7 +361,10 @@ async def send_page_shortcut(page, key: str) -> bool:
 
 # ── Core agent logic ──
 
-async def engage_target_account(browser, handle: str, config: dict, learnings: list[str]) -> tuple[int, int, int]:
+
+async def engage_target_account(
+    browser, handle: str, config: dict, learnings: list[str]
+) -> tuple[int, int, int]:
     """Visit a target creator's profile and engage intelligently."""
     likes, follows, replies = 0, 0, 0
     try:
@@ -338,12 +396,16 @@ async def engage_target_account(browser, handle: str, config: dict, learnings: l
                             await human_delay(0.5, 1.5)
                             await like_btn.click()
                             likes += 1
-                            log_action("like", f"@{handle}: {tweet_text[:40].replace(chr(10), ' ')}")
+                            log_action(
+                                "like", f"@{handle}: {tweet_text[:40].replace(chr(10), ' ')}"
+                            )
                             await human_delay(1, 3)
                     except Exception:
                         pass
 
-                elif decision["action"] == "reply" and replies < config.get("max_replies_per_session", 3):
+                elif decision["action"] == "reply" and replies < config.get(
+                    "max_replies_per_session", 3
+                ):
                     try:
                         reply_btn = await tweet.query_selector('[data-testid="reply"]')
                         if reply_btn:
@@ -398,7 +460,9 @@ async def scroll_and_engage(browser, config: dict, learnings: list[str]):
     # Phase 1: Visit target accounts
     target_accounts = config.get("target_accounts", [])
     if target_accounts:
-        targets = random.sample(target_accounts, min(config.get("target_visits_per_session", 3), len(target_accounts)))
+        targets = random.sample(
+            target_accounts, min(config.get("target_visits_per_session", 3), len(target_accounts))
+        )
         print(f"  Phase 1: Visiting {len(targets)} target accounts...")
         for handle in targets:
             likes_delta, follows_delta, replies_delta = await engage_target_account(
@@ -451,7 +515,9 @@ async def scroll_and_engage(browser, config: dict, learnings: list[str]):
                 except Exception:
                     pass
 
-            elif decision["action"] == "reply" and total_replies < config.get("max_replies_per_session", 3):
+            elif decision["action"] == "reply" and total_replies < config.get(
+                "max_replies_per_session", 3
+            ):
                 try:
                     reply_btn = await tweet.query_selector('[data-testid="reply"]')
                     if reply_btn:
@@ -471,7 +537,9 @@ async def scroll_and_engage(browser, config: dict, learnings: list[str]):
                 except Exception:
                     pass
 
-            elif decision["action"] == "follow" and total_follows < config["max_follows_per_session"]:
+            elif (
+                decision["action"] == "follow" and total_follows < config["max_follows_per_session"]
+            ):
                 try:
                     follow_btn = await tweet.query_selector('[data-testid$="-follow"]')
                     if follow_btn:
@@ -530,6 +598,7 @@ async def post_draft(browser, config: dict):
 
 
 # ── Main loop ──
+
 
 async def main():
     headless = "--headless" in sys.argv
@@ -652,9 +721,12 @@ async def launch_browser(headless=False):
         import subprocess
         import urllib.parse
         import urllib.request
+
         candidate_urls = ["http://localhost:9222/json/version"]
         try:
-            host_ip = subprocess.check_output(["sh", "-lc", "ip route | awk '/default/ {print $3}' | head -n1"], text=True).strip()
+            host_ip = subprocess.check_output(
+                ["sh", "-lc", "ip route | awk '/default/ {print $3}' | head -n1"], text=True
+            ).strip()
             if host_ip:
                 candidate_urls.append(f"http://{host_ip}:9222/json/version")
                 candidate_urls.append(f"http://{host_ip}:9223/json/version")
@@ -671,7 +743,9 @@ async def launch_browser(headless=False):
                 connect_host = parsed.hostname or "localhost"
                 connect_port = parsed.port or 9222
                 browser = await zd.start(host=connect_host, port=connect_port)
-                print(f"  Connected to {data.get('Browser', 'Chrome')} via {connect_host}:{connect_port}")
+                print(
+                    f"  Connected to {data.get('Browser', 'Chrome')} via {connect_host}:{connect_port}"
+                )
                 return browser
             except Exception as e:
                 last_error = e

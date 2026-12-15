@@ -95,13 +95,15 @@ async def run_ingest():
             screenshot_path = str(run_dir / f"step_{i}.png")
             await page.save_screenshot(screenshot_path, full_page=False)
             posts = await extract_visible_posts(page)
-            steps.append({
-                "step": i,
-                "timestamp": int(time.time()),
-                "url": getattr(page, 'url', None),
-                "screenshot": screenshot_path,
-                "visible_posts": posts[:6],
-            })
+            steps.append(
+                {
+                    "step": i,
+                    "timestamp": int(time.time()),
+                    "url": getattr(page, "url", None),
+                    "screenshot": screenshot_path,
+                    "visible_posts": posts[:6],
+                }
+            )
 
             if i < 3:
                 distance = random.randint(500, 900)

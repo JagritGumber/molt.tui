@@ -20,6 +20,7 @@ def _run(coro):
 def _import_drafts():
     try:
         from agents.core.drafts import DraftGenerator
+
         return DraftGenerator
     except ImportError:
         pytest.skip("agents.core.drafts not built yet - eval defines the contract")
@@ -28,6 +29,7 @@ def _import_drafts():
 def _import_llm():
     try:
         from agents.core.llm import LLMClient
+
         return LLMClient
     except ImportError:
         pytest.skip("agents.core.llm not built yet - eval defines the contract")
@@ -49,6 +51,7 @@ SAMPLE_TREND = {
 # EVAL-030: Draft from trend
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+
 class TestDraftGeneration:
     def test_generates_draft(self):
         DraftGenerator = _import_drafts()
@@ -58,8 +61,9 @@ class TestDraftGeneration:
             draft = await gen.generate(SAMPLE_TREND)
             assert draft is not None, "Draft generation returned None"
             assert "text" in draft, "Draft missing 'text' field"
-            assert 10 <= len(draft["text"]) <= 280, \
+            assert 10 <= len(draft["text"]) <= 280, (
                 f"Draft length {len(draft['text'])} out of [10, 280] range"
+            )
 
         _run(_test())
 
@@ -72,8 +76,7 @@ class TestDraftGeneration:
             # Generate a few to increase confidence
             for _ in range(3):
                 draft = await gen.generate(SAMPLE_TREND)
-                assert "#" not in draft["text"], \
-                    f"Draft contains hashtag: {draft['text']}"
+                assert "#" not in draft["text"], f"Draft contains hashtag: {draft['text']}"
 
         _run(_test())
 
@@ -81,8 +84,12 @@ class TestDraftGeneration:
         """Style rule: no first-person false claims like 'I just built...'"""
         DraftGenerator = _import_drafts()
         false_claim_patterns = [
-            "i just built", "i created", "i shipped", "i launched",
-            "my new project", "i've been working on",
+            "i just built",
+            "i created",
+            "i shipped",
+            "i launched",
+            "my new project",
+            "i've been working on",
         ]
 
         async def _test():
@@ -91,8 +98,9 @@ class TestDraftGeneration:
                 draft = await gen.generate(SAMPLE_TREND)
                 lower = draft["text"].lower()
                 for pattern in false_claim_patterns:
-                    assert pattern not in lower, \
+                    assert pattern not in lower, (
                         f"Draft has false claim '{pattern}': {draft['text']}"
+                    )
 
         _run(_test())
 
@@ -105,8 +113,7 @@ class TestDraftGeneration:
             start = time.monotonic()
             await gen.generate(SAMPLE_TREND)
             elapsed = time.monotonic() - start
-            assert elapsed < 30, \
-                f"Draft generation took {elapsed:.0f}s, max is 30s"
+            assert elapsed < 30, f"Draft generation took {elapsed:.0f}s, max is 30s"
 
         _run(_test())
 
@@ -114,6 +121,7 @@ class TestDraftGeneration:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-031: Draft critique
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestDraftCritique:
     def test_scores_drafts(self):
@@ -130,8 +138,7 @@ class TestDraftCritique:
             assert len(scored) == 3, f"Expected 3 scored drafts, got {len(scored)}"
             for s in scored:
                 assert "overall" in s, "Scored draft missing 'overall' field"
-                assert 0 <= s["overall"] <= 10, \
-                    f"Score {s['overall']} out of [0, 10] range"
+                assert 0 <= s["overall"] <= 10, f"Score {s['overall']} out of [0, 10] range"
 
         _run(_test())
 
@@ -149,8 +156,7 @@ class TestDraftCritique:
             scored = await gen.critique(drafts)
             scores = [s["overall"] for s in scored]
             # At least 2 distinct scores across 3 drafts
-            assert len(set(scores)) >= 2, \
-                f"All scores identical: {scores}. LLM not discriminating."
+            assert len(set(scores)) >= 2, f"All scores identical: {scores}. LLM not discriminating."
 
         _run(_test())
 
@@ -168,8 +174,7 @@ class TestDraftCritique:
             start = time.monotonic()
             await gen.critique(drafts)
             elapsed = time.monotonic() - start
-            assert elapsed < 60, \
-                f"Critique of 3 drafts took {elapsed:.0f}s, max is 60s"
+            assert elapsed < 60, f"Critique of 3 drafts took {elapsed:.0f}s, max is 60s"
 
         _run(_test())
 
@@ -177,6 +182,7 @@ class TestDraftCritique:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-032: LLM fallback when Z.ai is down
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestLLMFallback:
     def test_graceful_failure(self):
@@ -187,8 +193,9 @@ class TestLLMFallback:
             client = LLMClient(api_url="http://localhost:1/fake")
             result = await client.generate("test prompt", timeout=5)
             # Should return None or a fallback, NOT raise or hang
-            assert result is None or isinstance(result, str), \
+            assert result is None or isinstance(result, str), (
                 f"Expected None or fallback string, got {type(result)}"
+            )
 
         _run(_test())
 
@@ -201,7 +208,6 @@ class TestLLMFallback:
             start = time.monotonic()
             await client.generate("test prompt", timeout=5)
             elapsed = time.monotonic() - start
-            assert elapsed < 30, \
-                f"LLM failure took {elapsed:.0f}s - possible infinite retry"
+            assert elapsed < 30, f"LLM failure took {elapsed:.0f}s - possible infinite retry"
 
         _run(_test())

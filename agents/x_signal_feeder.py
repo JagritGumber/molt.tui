@@ -36,10 +36,59 @@ RSS_FEEDS = [
 ]
 
 STOPWORDS = {
-    "the", "and", "for", "that", "with", "this", "from", "into", "your", "have", "just", "will", "about", "they",
-    "their", "what", "when", "where", "there", "would", "could", "should", "while", "than", "them", "then", "more",
-    "some", "like", "much", "very", "really", "only", "over", "under", "through", "using", "used", "build", "building",
-    "into", "onto", "also", "been", "being", "after", "before", "make", "made", "makes", "most", "still", "here",
+    "the",
+    "and",
+    "for",
+    "that",
+    "with",
+    "this",
+    "from",
+    "into",
+    "your",
+    "have",
+    "just",
+    "will",
+    "about",
+    "they",
+    "their",
+    "what",
+    "when",
+    "where",
+    "there",
+    "would",
+    "could",
+    "should",
+    "while",
+    "than",
+    "them",
+    "then",
+    "more",
+    "some",
+    "like",
+    "much",
+    "very",
+    "really",
+    "only",
+    "over",
+    "under",
+    "through",
+    "using",
+    "used",
+    "build",
+    "building",
+    "into",
+    "onto",
+    "also",
+    "been",
+    "being",
+    "after",
+    "before",
+    "make",
+    "made",
+    "makes",
+    "most",
+    "still",
+    "here",
 }
 
 
@@ -131,20 +180,24 @@ def load_x_visible_signals(limit_runs: int = 5) -> list[dict]:
                 status_links = post.get("status_links") or []
                 author = (post.get("author_link") or "").strip("/").split("/")[-1] or "unknown"
                 ts = int(step.get("timestamp") or run_meta.get("run_id") or time.time())
-                signals.append({
-                    "id": f"x-{ts}-{author}-{abs(hash(text[:80])) % 10**8}",
-                    "source": "x-visible-ingest",
-                    "source_type": "x",
-                    "author": author,
-                    "title": text.split("\n")[0][:160],
-                    "text": text[:1400],
-                    "url": f"https://x.com{status_links[0]}" if status_links else run_meta.get("run_dir"),
-                    "timestamp": ts,
-                    "freshness_hours": round(_ts_hours_ago(ts), 2),
-                    "tags": _infer_tags(text),
-                    "growth_hint": 1.0,
-                    "raw": {"run_id": run_meta.get("run_id"), "step": step.get("step")},
-                })
+                signals.append(
+                    {
+                        "id": f"x-{ts}-{author}-{abs(hash(text[:80])) % 10**8}",
+                        "source": "x-visible-ingest",
+                        "source_type": "x",
+                        "author": author,
+                        "title": text.split("\n")[0][:160],
+                        "text": text[:1400],
+                        "url": f"https://x.com{status_links[0]}"
+                        if status_links
+                        else run_meta.get("run_dir"),
+                        "timestamp": ts,
+                        "freshness_hours": round(_ts_hours_ago(ts), 2),
+                        "tags": _infer_tags(text),
+                        "growth_hint": 1.0,
+                        "raw": {"run_id": run_meta.get("run_id"), "step": step.get("step")},
+                    }
+                )
     return signals
 
 
@@ -154,39 +207,55 @@ def load_hn_signals(limit: int = 12) -> list[dict]:
         data = _request_json("https://hn.algolia.com/api/v1/search?tags=front_page")
         for item in data.get("hits", [])[:limit]:
             title = _clean_text(item.get("title") or item.get("story_title") or "")
-            text = _clean_text((title + " " + (item.get("_highlightResult", {}).get("story_text", {}) or {}).get("value", "")).replace("<em>", "").replace("</em>", ""))
+            text = _clean_text(
+                (
+                    title
+                    + " "
+                    + (item.get("_highlightResult", {}).get("story_text", {}) or {}).get(
+                        "value", ""
+                    )
+                )
+                .replace("<em>", "")
+                .replace("</em>", "")
+            )
             created = item.get("created_at_i") or int(time.time())
             points = int(item.get("points") or 0)
             comments = int(item.get("num_comments") or 0)
-            signals.append({
-                "id": f"hn-{item.get('objectID')}",
-                "source": "hacker-news",
-                "source_type": "news",
-                "author": item.get("author") or "hn",
-                "title": title,
-                "text": text[:1200],
-                "url": item.get("url") or item.get("story_url") or f"https://news.ycombinator.com/item?id={item.get('objectID')}",
-                "timestamp": int(created),
-                "freshness_hours": round(_ts_hours_ago(created), 2),
-                "tags": _infer_tags(text or title),
-                "growth_hint": round(points / 100.0 + comments / 80.0, 2),
-                "raw": {"points": points, "comments": comments},
-            })
+            signals.append(
+                {
+                    "id": f"hn-{item.get('objectID')}",
+                    "source": "hacker-news",
+                    "source_type": "news",
+                    "author": item.get("author") or "hn",
+                    "title": title,
+                    "text": text[:1200],
+                    "url": item.get("url")
+                    or item.get("story_url")
+                    or f"https://news.ycombinator.com/item?id={item.get('objectID')}",
+                    "timestamp": int(created),
+                    "freshness_hours": round(_ts_hours_ago(created), 2),
+                    "tags": _infer_tags(text or title),
+                    "growth_hint": round(points / 100.0 + comments / 80.0, 2),
+                    "raw": {"points": points, "comments": comments},
+                }
+            )
     except Exception as e:
-        signals.append({
-            "id": f"hn-error-{int(time.time())}",
-            "source": "hacker-news",
-            "source_type": "meta",
-            "author": "system",
-            "title": "HN fetch failed",
-            "text": str(e),
-            "url": "https://news.ycombinator.com/",
-            "timestamp": int(time.time()),
-            "freshness_hours": 0.0,
-            "tags": ["meta"],
-            "growth_hint": 0.0,
-            "raw": {},
-        })
+        signals.append(
+            {
+                "id": f"hn-error-{int(time.time())}",
+                "source": "hacker-news",
+                "source_type": "meta",
+                "author": "system",
+                "title": "HN fetch failed",
+                "text": str(e),
+                "url": "https://news.ycombinator.com/",
+                "timestamp": int(time.time()),
+                "freshness_hours": 0.0,
+                "tags": ["meta"],
+                "growth_hint": 0.0,
+                "raw": {},
+            }
+        )
     return signals
 
 
@@ -215,29 +284,43 @@ def load_rss_signals(limit_per_feed: int = 6) -> list[dict]:
             for item in items:
                 title_node = item.find("title") or item.find("{http://www.w3.org/2005/Atom}title")
                 link_node = item.find("link") or item.find("{http://www.w3.org/2005/Atom}link")
-                desc_node = item.find("description") or item.find("summary") or item.find("{http://www.w3.org/2005/Atom}summary")
-                title = _clean_text(title_node.text if title_node is not None and title_node.text else "")
+                desc_node = (
+                    item.find("description")
+                    or item.find("summary")
+                    or item.find("{http://www.w3.org/2005/Atom}summary")
+                )
+                title = _clean_text(
+                    title_node.text if title_node is not None and title_node.text else ""
+                )
                 if not title:
                     continue
                 link = ""
                 if link_node is not None:
                     link = link_node.text or link_node.attrib.get("href", "")
-                text = _clean_text((title + " " + (desc_node.text if desc_node is not None and desc_node.text else ""))[:1400])
+                text = _clean_text(
+                    (
+                        title
+                        + " "
+                        + (desc_node.text if desc_node is not None and desc_node.text else "")
+                    )[:1400]
+                )
                 ts = _parse_rss_timestamp(item)
-                signals.append({
-                    "id": f"rss-{source_name}-{abs(hash(title)) % 10**8}",
-                    "source": source_name,
-                    "source_type": "rss",
-                    "author": source_name,
-                    "title": title[:220],
-                    "text": text,
-                    "url": link or url,
-                    "timestamp": ts,
-                    "freshness_hours": round(_ts_hours_ago(ts), 2),
-                    "tags": _infer_tags(text or title),
-                    "growth_hint": 0.8,
-                    "raw": {},
-                })
+                signals.append(
+                    {
+                        "id": f"rss-{source_name}-{abs(hash(title)) % 10**8}",
+                        "source": source_name,
+                        "source_type": "rss",
+                        "author": source_name,
+                        "title": title[:220],
+                        "text": text,
+                        "url": link or url,
+                        "timestamp": ts,
+                        "freshness_hours": round(_ts_hours_ago(ts), 2),
+                        "tags": _infer_tags(text or title),
+                        "growth_hint": 0.8,
+                        "raw": {},
+                    }
+                )
                 count += 1
                 if count >= limit_per_feed:
                     break
@@ -249,7 +332,9 @@ def load_rss_signals(limit_per_feed: int = 6) -> list[dict]:
 def dedupe_signals(signals: list[dict]) -> list[dict]:
     seen = set()
     deduped = []
-    for sig in sorted(signals, key=lambda s: (s.get("timestamp", 0), s.get("growth_hint", 0)), reverse=True):
+    for sig in sorted(
+        signals, key=lambda s: (s.get("timestamp", 0), s.get("growth_hint", 0)), reverse=True
+    ):
         key = ((sig.get("title") or "")[:120].lower(), sig.get("source"), sig.get("author"))
         if key in seen:
             continue
@@ -282,11 +367,17 @@ def build_signals() -> dict:
 
 def main() -> int:
     payload = build_signals()
-    print(json.dumps({
-        "signals_written": len(payload.get("signals", [])),
-        "path": str(SIGNALS_FILE),
-        "top_sources": payload.get("stats", {}).get("source_counts", {}),
-    }, indent=2, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "signals_written": len(payload.get("signals", [])),
+                "path": str(SIGNALS_FILE),
+                "top_sources": payload.get("stats", {}).get("source_counts", {}),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 

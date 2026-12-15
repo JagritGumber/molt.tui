@@ -70,10 +70,12 @@ def add_operator_note(note: str):
     notes = profile.get("operator_notes")
     if not isinstance(notes, list):
         notes = []
-    notes.append({
-        "note": clean,
-        "added_at": int(time.time()),
-    })
+    notes.append(
+        {
+            "note": clean,
+            "added_at": int(time.time()),
+        }
+    )
     # Keep last 50 notes
     profile["operator_notes"] = notes[-50:]
     save_json(PROFILE_FILE, profile)
@@ -84,12 +86,14 @@ def add_suggestion(category: str, suggestion: str):
     suggestions = load_json(SUGGESTIONS_FILE, [])
     if not isinstance(suggestions, list):
         suggestions = []
-    suggestions.append({
-        "category": category,
-        "suggestion": suggestion,
-        "created_at": int(time.time()),
-        "status": "pending",
-    })
+    suggestions.append(
+        {
+            "category": category,
+            "suggestion": suggestion,
+            "created_at": int(time.time()),
+            "status": "pending",
+        }
+    )
     suggestions = suggestions[-100:]
     save_json(SUGGESTIONS_FILE, suggestions)
 
@@ -106,14 +110,22 @@ def get_content_rules() -> dict:
     """Get content rules for draft generation."""
     profile = load_profile()
     rules = profile.get("content_rules")
-    return copy.deepcopy(rules) if isinstance(rules, dict) else copy.deepcopy(DEFAULT_PROFILE["content_rules"])
+    return (
+        copy.deepcopy(rules)
+        if isinstance(rules, dict)
+        else copy.deepcopy(DEFAULT_PROFILE["content_rules"])
+    )
 
 
 def get_identity() -> dict:
     """Get account identity for prompt building."""
     profile = load_profile()
     identity = profile.get("identity")
-    return copy.deepcopy(identity) if isinstance(identity, dict) else copy.deepcopy(DEFAULT_PROFILE["identity"])
+    return (
+        copy.deepcopy(identity)
+        if isinstance(identity, dict)
+        else copy.deepcopy(DEFAULT_PROFILE["identity"])
+    )
 
 
 def get_operator_notes() -> list[str]:
@@ -122,4 +134,6 @@ def get_operator_notes() -> list[str]:
     notes = profile.get("operator_notes")
     if not isinstance(notes, list):
         return []
-    return [n["note"] for n in notes[-10:] if isinstance(n, dict) and isinstance(n.get("note"), str)]
+    return [
+        n["note"] for n in notes[-10:] if isinstance(n, dict) and isinstance(n.get("note"), str)
+    ]

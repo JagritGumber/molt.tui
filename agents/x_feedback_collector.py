@@ -59,7 +59,15 @@ def compute_reward(item: dict) -> float:
     profile_visits = float(item.get("profile_visits", 0) or 0)
     follower_delta = float(item.get("follower_delta", 0) or 0)
     manual_score = float(item.get("manual_score", 0) or 0)
-    base = likes * 0.05 + reposts * 0.30 + replies * 0.20 + bookmarks * 0.25 + profile_visits * 0.02 + follower_delta * 0.50 + manual_score
+    base = (
+        likes * 0.05
+        + reposts * 0.30
+        + replies * 0.20
+        + bookmarks * 0.25
+        + profile_visits * 0.02
+        + follower_delta * 0.50
+        + manual_score
+    )
     return max(-1.0, min(base, 3.0))
 
 
@@ -126,10 +134,14 @@ def collect_feedback() -> dict:
         "updated_at": policy["updated_at"],
         "posts_seen": summary["posts_seen"],
         "posted_seen": summary["posted_seen"],
-        "avg_reward": round(sum(summary["reward_samples"]) / len(summary["reward_samples"]), 3) if summary["reward_samples"] else 0.0,
+        "avg_reward": round(sum(summary["reward_samples"]) / len(summary["reward_samples"]), 3)
+        if summary["reward_samples"]
+        else 0.0,
         "mode_weights": policy["mode_weights"],
         "source_weights": policy["source_weights"],
-        "top_trend_weights": dict(sorted(policy["trend_weights"].items(), key=lambda kv: kv[1], reverse=True)[:10]),
+        "top_trend_weights": dict(
+            sorted(policy["trend_weights"].items(), key=lambda kv: kv[1], reverse=True)[:10]
+        ),
     }
     return out
 

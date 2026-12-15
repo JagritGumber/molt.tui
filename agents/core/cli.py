@@ -79,7 +79,9 @@ def cmd_queue():
     print(f"{len(queued)} queued drafts:\n")
     for d in queued[:10]:
         print(f"  - {d['text'][:80]}")
-        print(f"    trend={d.get('trend_key', '?')} quality={d.get('quality', {}).get('overall', '?')}")
+        print(
+            f"    trend={d.get('trend_key', '?')} quality={d.get('quality', {}).get('overall', '?')}"
+        )
 
 
 def main():

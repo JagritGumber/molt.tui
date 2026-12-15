@@ -77,9 +77,7 @@ class DraftGenerator:
         if notes:
             operator_context = "directions:\n" + "\n".join(f"- {n}" for n in notes[-5:])
 
-        personality_rules = "\n".join(
-            f"- {r}" for r in identity.get("personality_rules", [])
-        )
+        personality_rules = "\n".join(f"- {r}" for r in identity.get("personality_rules", []))
 
         prompt = DRAFT_PROMPT.format(
             handle=ACCOUNT,
@@ -92,7 +90,9 @@ class DraftGenerator:
         text = await self.llm.generate(prompt, max_tokens=100, temperature=0.9)
         if not text or len(text.strip()) < 10:
             # Retry once with simpler prompt
-            simple = f"write a sarcastic one-liner tweet (under 100 chars) reacting to: {signal_text}"
+            simple = (
+                f"write a sarcastic one-liner tweet (under 100 chars) reacting to: {signal_text}"
+            )
             text = await self.llm.generate(simple, max_tokens=80, temperature=0.9)
         if not text or len(text.strip()) < 10:
             return None  # Let caller handle - don't queue garbage
@@ -122,9 +122,7 @@ class DraftGenerator:
         """Score a batch of drafts via LLM. Falls back to heuristic scorer."""
         if not drafts:
             return []
-        tweets_text = "\n".join(
-            f"{i+1}. {d['text']}" for i, d in enumerate(drafts)
-        )
+        tweets_text = "\n".join(f"{i + 1}. {d['text']}" for i, d in enumerate(drafts))
         prompt = CRITIQUE_PROMPT.format(tweets=tweets_text)
 
         result = await self.llm.generate_json(prompt, max_tokens=1000, temperature=0.4)
@@ -132,7 +130,11 @@ class DraftGenerator:
         if isinstance(raw_scores, list) and len(raw_scores) > 0:
             scored = []
             for i, draft in enumerate(drafts):
-                s = raw_scores[i] if i < len(raw_scores) and isinstance(raw_scores[i], dict) else None
+                s = (
+                    raw_scores[i]
+                    if i < len(raw_scores) and isinstance(raw_scores[i], dict)
+                    else None
+                )
                 parsed_score = None
                 if s is not None:
                     try:
@@ -148,14 +150,22 @@ class DraftGenerator:
                     scored.append(d)
                 else:
                     q = self.scorer.score(draft)
-                    scored.append({**draft, "overall": q["overall"], "critique_reason": f"heuristic: flags={q['flags']}"})
+                    scored.append(
+                        {
+                            **draft,
+                            "overall": q["overall"],
+                            "critique_reason": f"heuristic: flags={q['flags']}",
+                        }
+                    )
             return scored
 
         # Fallback: heuristic
         scored = []
         for d in drafts:
             q = self.scorer.score(d)
-            scored.append({**d, "overall": q["overall"], "critique_reason": f"heuristic: flags={q['flags']}"})
+            scored.append(
+                {**d, "overall": q["overall"], "critique_reason": f"heuristic: flags={q['flags']}"}
+            )
         return scored
 
     def queue_draft(self, draft: dict, trend: dict = None, raw: bool = False) -> dict:

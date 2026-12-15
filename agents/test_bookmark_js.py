@@ -5,6 +5,7 @@ from x_browser import launch_browser
 
 TWEET_URL = "https://x.com/karpathy/status/2036836816654147718"
 
+
 async def main():
     browser = await launch_browser(headless=False)
     page = await browser.get(TWEET_URL)
@@ -25,5 +26,6 @@ async def main():
     print(clicked)
     await asyncio.sleep(6)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     asyncio.run(main())

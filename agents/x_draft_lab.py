@@ -126,7 +126,9 @@ def choose_trend() -> dict:
             score += 0.25
         if any(x in text for x in ABSTRACT_PATTERNS):
             score -= 0.45
-        if "research" in tags and not any(x in text for x in ["demo", "tool", "engine", "workflow"]):
+        if "research" in tags and not any(
+            x in text for x in ["demo", "tool", "engine", "workflow"]
+        ):
             score -= 0.35
         if any(x in text for x in ["paperwork", "regulations", "abstract"]):
             score -= 0.25
@@ -147,17 +149,20 @@ def llm_json(prompt: str, max_tokens: int = 1800, temperature: float = 0.9) -> d
     key, model = zai
     try:
         import urllib.request
+
         req = urllib.request.Request(
             "https://api.z.ai/api/paas/v4/chat/completions",
-            data=json.dumps({
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-                "stream": False,
-                "thinking": {"type": "disabled"},
-                "response_format": {"type": "json_object"},
-            }).encode(),
+            data=json.dumps(
+                {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "stream": False,
+                    "thinking": {"type": "disabled"},
+                    "response_format": {"type": "json_object"},
+                }
+            ).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
         )
         resp = urllib.request.urlopen(req, timeout=35)
@@ -236,10 +241,10 @@ Hard bans:
 - no thesis-machine phrasing like 'the next wave is', 'the real opportunity is', 'the edge is', 'you need to be paying attention'
 
 Trend:
-- key: {trend.get('trend_key')}
+- key: {trend.get("trend_key")}
 - recommended mode: {mode}
 - tags: {tags}
-- creator angle: {trend.get('creator_angle')}
+- creator angle: {trend.get("creator_angle")}
 - sample titles:
 {titles}
 
@@ -269,14 +274,16 @@ Return strict JSON object with this shape:
         for item in data.get("drafts", []):
             text = (item.get("text") or "").strip()
             if text:
-                drafts.append({
-                    "text": text[:280],
-                    "angle": (item.get("angle") or "").strip()[:120],
-                    "mode": (item.get("mode") or mode).strip()[:40],
-                    "media_type": (item.get("media_type") or "threadless-text").strip()[:40],
-                    "media_concept": (item.get("media_concept") or "").strip()[:240],
-                    "why_media_helps": (item.get("why_media_helps") or "").strip()[:240],
-                })
+                drafts.append(
+                    {
+                        "text": text[:280],
+                        "angle": (item.get("angle") or "").strip()[:120],
+                        "mode": (item.get("mode") or mode).strip()[:40],
+                        "media_type": (item.get("media_type") or "threadless-text").strip()[:40],
+                        "media_concept": (item.get("media_concept") or "").strip()[:240],
+                        "why_media_helps": (item.get("why_media_helps") or "").strip()[:240],
+                    }
+                )
     if not drafts:
         drafts = fallback_generate(trend, n)
     return drafts[:n]
@@ -292,7 +299,10 @@ def readability_score(text: str) -> float:
         score -= 1.0
     if lower.count(".") <= 2:
         score += 0.4
-    if any(x in lower for x in ["everyone", "most people", "nobody", "the interesting part", "the useful way"]):
+    if any(
+        x in lower
+        for x in ["everyone", "most people", "nobody", "the interesting part", "the useful way"]
+    ):
         score += 0.6
     if any(x in lower for x in THESIS_MACHINE_PATTERNS):
         score -= 1.8
@@ -362,7 +372,9 @@ def fallback_score(item: dict, trend: dict) -> dict:
         human -= 1.2
     if "dont get caught unprepared" in lower or "don't get caught unprepared" in lower:
         human -= 1.0
-    if any(x in lower for x in ["boring product behavior", "product loop", "what gets easier to ship"]):
+    if any(
+        x in lower for x in ["boring product behavior", "product loop", "what gets easier to ship"]
+    ):
         human += 0.8
     human = max(1.0, min(10.0, human))
 
@@ -375,8 +387,19 @@ def fallback_score(item: dict, trend: dict) -> dict:
         creator_fit += 0.6
     creator_fit = max(1.0, min(10.0, creator_fit))
 
-    text_only = 0.35 * read + 0.25 * human + 0.20 * creator_fit + 0.20 * max(1.0, min(10.0, 5.0 + positives - penalties))
-    packaged = 0.27 * read + 0.20 * human + 0.18 * creator_fit + 0.25 * visual + 0.10 * max(1.0, min(10.0, 5.0 + positives - penalties))
+    text_only = (
+        0.35 * read
+        + 0.25 * human
+        + 0.20 * creator_fit
+        + 0.20 * max(1.0, min(10.0, 5.0 + positives - penalties))
+    )
+    packaged = (
+        0.27 * read
+        + 0.20 * human
+        + 0.18 * creator_fit
+        + 0.25 * visual
+        + 0.10 * max(1.0, min(10.0, 5.0 + positives - penalties))
+    )
 
     if media_type == "threadless-text":
         packaged = min(packaged, text_only)
@@ -461,24 +484,35 @@ Drafts:
     for r in results:
         text = (r.get("text") or "").strip()
         src = by_text.get(text, {})
-        merged.append({
-            "text": text,
-            "angle": src.get("angle", r.get("angle", "")),
-            "mode": src.get("mode", r.get("mode", trend.get("recommended_mode", "FOMO"))),
-            "media_type": src.get("media_type", "threadless-text"),
-            "media_concept": src.get("media_concept", ""),
-            "why_media_helps": src.get("why_media_helps", ""),
-            "text_only": float(r.get("text_only", fallback_score(src or {"text": text}, trend).get("text_only", 0))),
-            "overall": float(r.get("overall", 0)),
-            "hook": float(r.get("hook", 0)),
-            "human": float(r.get("human", 0)),
-            "specificity": float(r.get("specificity", 0)),
-            "creator_fit": float(r.get("creator_fit", 0)),
-            "visual": float(r.get("visual", fallback_score(src or {"text": text}, trend).get("visual", 0))),
-            "verdict": r.get("verdict", "weak"),
-            "notes": r.get("notes", []),
-        })
-    merged.sort(key=lambda x: (x["overall"], x.get("visual", 0), x["human"], x["hook"]), reverse=True)
+        merged.append(
+            {
+                "text": text,
+                "angle": src.get("angle", r.get("angle", "")),
+                "mode": src.get("mode", r.get("mode", trend.get("recommended_mode", "FOMO"))),
+                "media_type": src.get("media_type", "threadless-text"),
+                "media_concept": src.get("media_concept", ""),
+                "why_media_helps": src.get("why_media_helps", ""),
+                "text_only": float(
+                    r.get(
+                        "text_only",
+                        fallback_score(src or {"text": text}, trend).get("text_only", 0),
+                    )
+                ),
+                "overall": float(r.get("overall", 0)),
+                "hook": float(r.get("hook", 0)),
+                "human": float(r.get("human", 0)),
+                "specificity": float(r.get("specificity", 0)),
+                "creator_fit": float(r.get("creator_fit", 0)),
+                "visual": float(
+                    r.get("visual", fallback_score(src or {"text": text}, trend).get("visual", 0))
+                ),
+                "verdict": r.get("verdict", "weak"),
+                "notes": r.get("notes", []),
+            }
+        )
+    merged.sort(
+        key=lambda x: (x["overall"], x.get("visual", 0), x["human"], x["hook"]), reverse=True
+    )
     return merged
 
 
@@ -486,18 +520,20 @@ def archive_best(run_id: int, trend: dict, critiques: list[dict]):
     best = _read_json(BEST_DRAFTS, [])
     for item in critiques:
         if float(item.get("overall", 0)) >= 9.0:
-            best.append({
-                "run_id": run_id,
-                "timestamp": int(time.time()),
-                "trend_key": trend.get("trend_key"),
-                "mode": item.get("mode"),
-                "text": item.get("text"),
-                "media_type": item.get("media_type"),
-                "media_concept": item.get("media_concept"),
-                "text_only": item.get("text_only"),
-                "score": item.get("overall"),
-                "notes": item.get("notes", []),
-            })
+            best.append(
+                {
+                    "run_id": run_id,
+                    "timestamp": int(time.time()),
+                    "trend_key": trend.get("trend_key"),
+                    "mode": item.get("mode"),
+                    "text": item.get("text"),
+                    "media_type": item.get("media_type"),
+                    "media_concept": item.get("media_concept"),
+                    "text_only": item.get("text_only"),
+                    "score": item.get("overall"),
+                    "notes": item.get("notes", []),
+                }
+            )
     deduped = []
     seen = set()
     for item in reversed(best):
@@ -522,20 +558,32 @@ def run_lab() -> dict:
         critiques = critique_batch(trend, drafts)
         local_streak = 0
         for item in critiques:
-            if float(item.get("overall", 0)) >= STRONG_THRESHOLD and item.get("verdict") == "strong":
+            if (
+                float(item.get("overall", 0)) >= STRONG_THRESHOLD
+                and item.get("verdict") == "strong"
+            ):
                 local_streak += 1
             else:
                 break
         streak = max(streak, local_streak)
         archive_best(run_id, trend, critiques)
         best_seen.extend(critiques[:3])
-        iterations.append({
-            "iteration": iteration,
-            "drafts": critiques,
-            "strong_count": len([c for c in critiques if float(c.get("overall", 0)) >= STRONG_THRESHOLD and c.get("verdict") == "strong"]),
-            "leading_streak": local_streak,
-            "best_streak_so_far": streak,
-        })
+        iterations.append(
+            {
+                "iteration": iteration,
+                "drafts": critiques,
+                "strong_count": len(
+                    [
+                        c
+                        for c in critiques
+                        if float(c.get("overall", 0)) >= STRONG_THRESHOLD
+                        and c.get("verdict") == "strong"
+                    ]
+                ),
+                "leading_streak": local_streak,
+                "best_streak_so_far": streak,
+            }
+        )
         if local_streak >= TARGET_STREAK:
             break
     best_seen.sort(key=lambda x: (x.get("overall", 0), x.get("visual", 0)), reverse=True)
@@ -556,13 +604,19 @@ def run_lab() -> dict:
 
 def main() -> int:
     out = run_lab()
-    print(json.dumps({
-        "run_id": out["run_id"],
-        "trend_key": out["trend"].get("trend_key"),
-        "achieved_streak": out["achieved_streak"],
-        "top_drafts": out["top_drafts"][:5],
-        "best_archive_path": out["best_archive_path"],
-    }, indent=2, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "run_id": out["run_id"],
+                "trend_key": out["trend"].get("trend_key"),
+                "achieved_streak": out["achieved_streak"],
+                "top_drafts": out["top_drafts"][:5],
+                "best_archive_path": out["best_archive_path"],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 

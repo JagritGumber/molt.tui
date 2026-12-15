@@ -65,6 +65,7 @@ async def record_page(
             if simulate_drag and i > fps:  # Start dragging after 1 second
                 t = (i - fps) / fps  # Time in seconds since drag started
                 import math
+
                 # Slow figure-8 path
                 mx = cx + int(200 * math.sin(t * 0.8))
                 my = cy + int(120 * math.sin(t * 1.2))
@@ -89,13 +90,20 @@ async def record_page(
     # Stitch with ffmpeg
     output_path = VIDEO_DIR / output_filename
     cmd = [
-        "ffmpeg", "-y",
-        "-framerate", str(fps),
-        "-i", str(frames_dir / "frame-%05d.png"),
-        "-c:v", "libx264",
-        "-pix_fmt", "yuv420p",
-        "-preset", "fast",
-        "-crf", "23",
+        "ffmpeg",
+        "-y",
+        "-framerate",
+        str(fps),
+        "-i",
+        str(frames_dir / "frame-%05d.png"),
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "fast",
+        "-crf",
+        "23",
         str(output_path),
     ]
     print(f"  Stitching {total_frames} frames...")

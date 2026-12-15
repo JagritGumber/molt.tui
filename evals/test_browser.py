@@ -20,6 +20,7 @@ def _run(coro):
 def _import_browser():
     try:
         from agents.core.browser import BrowserManager
+
         return BrowserManager
     except ImportError:
         pytest.skip("agents.core.browser not built yet - eval defines the contract")
@@ -28,6 +29,7 @@ def _import_browser():
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-001: CDP Connection
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestCDPConnection:
     def test_connect_to_chrome(self, cdp_port):
@@ -64,6 +66,7 @@ class TestCDPConnection:
 # EVAL-002: Twitter Reachable & Logged In
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+
 class TestTwitterReachable:
     def test_home_feed_loads(self, cdp_port):
         BrowserManager = _import_browser()
@@ -74,8 +77,7 @@ class TestTwitterReachable:
             page = await browser.get("https://x.com/home")
             # Wait for primary column (proves feed loaded, not login wall)
             el = await page.select('[data-testid="primaryColumn"]', timeout=15)
-            assert el is not None, \
-                "primaryColumn not found - likely login wall or suspension"
+            assert el is not None, "primaryColumn not found - likely login wall or suspension"
             await mgr.close()
 
         _run(_test())
@@ -94,8 +96,7 @@ class TestTwitterReachable:
             assert "/login" not in url, "Not logged in - redirected to login"
             # Check for suspension banner
             text = await page.evaluate("document.body.innerText")
-            assert "suspended" not in text.lower()[:500], \
-                "Suspension notice detected on page"
+            assert "suspended" not in text.lower()[:500], "Suspension notice detected on page"
             await mgr.close()
 
         _run(_test())
@@ -104,6 +105,7 @@ class TestTwitterReachable:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-003: Page Interaction (scroll + find tweets)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestPageInteraction:
     def test_tweets_visible_in_feed(self, cdp_port):
@@ -144,8 +146,7 @@ class TestPageInteraction:
             after = await page.evaluate(
                 "document.querySelectorAll('[data-testid=\"tweet\"]').length"
             )
-            assert after > before, \
-                f"Scrolling didn't load more tweets ({before} -> {after})"
+            assert after > before, f"Scrolling didn't load more tweets ({before} -> {after})"
             await mgr.close()
 
         _run(_test())

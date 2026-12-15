@@ -84,11 +84,18 @@ def maybe_drain_queue(dry_run: bool = False):
         log_event("drain", "queue exists but lock is currently live", "skip")
         return
     oldest = queued[0]
-    log_event("drain", f"nudging dispatcher for queued task {oldest.get('id')} ({oldest.get('task_type')})")
+    log_event(
+        "drain",
+        f"nudging dispatcher for queued task {oldest.get('id')} ({oldest.get('task_type')})",
+    )
     if dry_run:
         return
     subprocess.run(
-        [sys.executable, str(Path(__file__).resolve().parent / "x_queue_dispatcher.py"), "--drain-existing"],
+        [
+            sys.executable,
+            str(Path(__file__).resolve().parent / "x_queue_dispatcher.py"),
+            "--drain-existing",
+        ],
         cwd=str(Path(__file__).resolve().parent.parent),
     )
 
@@ -96,13 +103,19 @@ def maybe_drain_queue(dry_run: bool = False):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--no-drain", action="store_true", help="heal state but do not trigger dispatcher")
+    ap.add_argument(
+        "--no-drain", action="store_true", help="heal state but do not trigger dispatcher"
+    )
     args = ap.parse_args()
 
     if args.dry_run:
         lock = read_lock() or {}
         pid = int(lock.get("pid", 0) or 0)
-        age = max(0, int(time.time()) - int(lock.get("heartbeat_at") or lock.get("timestamp") or 0)) if lock else 0
+        age = (
+            max(0, int(time.time()) - int(lock.get("heartbeat_at") or lock.get("timestamp") or 0))
+            if lock
+            else 0
+        )
         if lock and (age > STALE_LOCK_SECONDS or not is_pid_alive(pid)):
             cleared, reason = False, f"would-clear-stale-lock age={age}s pid={pid}"
         else:

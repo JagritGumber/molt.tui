@@ -95,13 +95,21 @@ def _default_feed_tweets() -> list[MockTweet]:
         MockTweet("tw-1", "Rust 1.85 cuts CLI cold starts by 40% with the new linker."),
         MockTweet("tw-2", "Benchmarked SQLite WAL mode at 45k writes/sec on a single NVMe drive."),
         MockTweet("tw-3", "Small composable TUI apps beat bloated Electron dashboards every day."),
-        MockTweet("tw-4", "TypeScript strict mode with noUncheckedIndexedAccess caught 12 bugs today."),
+        MockTweet(
+            "tw-4", "TypeScript strict mode with noUncheckedIndexedAccess caught 12 bugs today."
+        ),
         MockTweet("tw-5", "Profiling our Python scheduler loop shaved 80% off idle CPU usage."),
-        MockTweet("tw-6", "Deterministic offline fixtures turned a 5-minute flaky suite into 300ms."),
+        MockTweet(
+            "tw-6", "Deterministic offline fixtures turned a 5-minute flaky suite into 300ms."
+        ),
         MockTweet("tw-7", "Atomic temp-file renames eliminate corrupt JSON config files on crash."),
         MockTweet("tw-8", "Shipping v0.4 of our local agent runtime with zero external services."),
-        MockTweet("tw-9", "Testing backoff and cancellation paths catches the nastiest async bugs."),
-        MockTweet("tw-10", "Good observability starts with structured logs and bounded ring buffers."),
+        MockTweet(
+            "tw-9", "Testing backoff and cancellation paths catches the nastiest async bugs."
+        ),
+        MockTweet(
+            "tw-10", "Good observability starts with structured logs and bounded ring buffers."
+        ),
     ]
 
 
@@ -390,7 +398,7 @@ class MockCDPPage:
             return json.dumps({"ok": True, "exec_ok": True, "text": self.compose_text.strip()})
 
         # Textarea existence check
-        if '!!document.querySelector(\'[data-testid="tweetTextarea_0"]\')' in code:
+        if "!!document.querySelector('[data-testid=\"tweetTextarea_0\"]')" in code:
             return self.compose_open
 
         # Textarea content readback
@@ -419,7 +427,7 @@ class MockCDPPage:
         if code == "document.title":
             return self.title
 
-        if 'document.querySelectorAll(\'[data-testid="tweet"]\').length' in code:
+        if "document.querySelectorAll('[data-testid=\"tweet\"]').length" in code:
             return len(self._active_tweets())
 
         return None

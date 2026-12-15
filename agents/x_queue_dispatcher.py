@@ -76,7 +76,11 @@ def enqueue(task_type: str) -> dict:
     queue = load_queue()
     now = int(time.time())
     for item in reversed(queue[-10:]):
-        if item.get("task_type") == task_type and item.get("status") == "queued" and now - int(item.get("created_at", 0)) < 30 * 60:
+        if (
+            item.get("task_type") == task_type
+            and item.get("status") == "queued"
+            and now - int(item.get("created_at", 0)) < 30 * 60
+        ):
             log_event("queue", f"deduped recent queued {task_type} task")
             return item
     item = {
@@ -116,7 +120,8 @@ def finalize_task(task_id: str, final_status: str, note: str = ""):
     queue = [
         q
         for q in queue
-        if q.get("status") in ("queued", "running") or int(time.time()) - int(q.get("finished_at", 0)) < 24 * 60 * 60
+        if q.get("status") in ("queued", "running")
+        or int(time.time()) - int(q.get("finished_at", 0)) < 24 * 60 * 60
     ]
     save_queue(queue)
 
@@ -124,7 +129,12 @@ def finalize_task(task_id: str, final_status: str, note: str = ""):
 def run_task(task: dict) -> int:
     base = Path(__file__).resolve().parent
     if task["task_type"] == "post":
-        cmd = [sys.executable, str(base / "x_just_in_time_post.py"), "--post-now", "--lock-already-held"]
+        cmd = [
+            sys.executable,
+            str(base / "x_just_in_time_post.py"),
+            "--post-now",
+            "--lock-already-held",
+        ]
     elif task["task_type"] == "scroll":
         cmd = [sys.executable, str(base / "x_scroll_runner.py"), "--windows", "--lock-already-held"]
     else:
@@ -132,14 +142,20 @@ def run_task(task: dict) -> int:
 
     log_event("run", f"starting {task['task_type']} {task['id']}")
     proc = subprocess.run(cmd, cwd=str(base.parent))
-    log_event("run", f"finished {task['task_type']} {task['id']} with exit {proc.returncode}", "ok" if proc.returncode == 0 else "fail")
+    log_event(
+        "run",
+        f"finished {task['task_type']} {task['id']} with exit {proc.returncode}",
+        "ok" if proc.returncode == 0 else "fail",
+    )
     return proc.returncode
 
 
 def drain_queue() -> int:
     start = time.time()
     dispatch_id = f"dispatch-{uuid.uuid4().hex[:10]}"
-    acquired, info = acquire_global_lock("dispatcher", dispatch_id, stale_seconds=STALE_LOCK_SECONDS)
+    acquired, info = acquire_global_lock(
+        "dispatcher", dispatch_id, stale_seconds=STALE_LOCK_SECONDS
+    )
     if not acquired:
         detail = f"another task already active; lock busy ({info.get('task_type', 'unknown')} {info.get('task_id', '')})"
         log_event("dispatch", detail, "skip")

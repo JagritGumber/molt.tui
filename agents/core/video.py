@@ -82,7 +82,11 @@ def _download_pexels_clip(query: str, duration: int = 10) -> Path | None:
 
 def _get_random_clip() -> Path | None:
     """Get a random clip from the clips directory."""
-    clips = list(CLIPS_DIR.glob("*.mp4")) + list(CLIPS_DIR.glob("*.webm")) + list(CLIPS_DIR.glob("*.mov"))
+    clips = (
+        list(CLIPS_DIR.glob("*.mp4"))
+        + list(CLIPS_DIR.glob("*.webm"))
+        + list(CLIPS_DIR.glob("*.mov"))
+    )
     return random.choice(clips) if clips else None
 
 
@@ -129,11 +133,15 @@ def make_text_video(
 
     if not filename:
         import time as _t
+
         filename = f"text-video-{int(_t.time())}.mp4"
     path = VIDEO_DIR / filename
     final.write_videofile(
-        str(path), fps=24, codec="libx264",
-        audio=False, logger=None,
+        str(path),
+        fps=24,
+        codec="libx264",
+        audio=False,
+        logger=None,
         preset="ultrafast",
     )
     final.close()
@@ -160,10 +168,16 @@ def make_overlay_video(
     w, h = clip.size
     if w != h:
         s = min(w, h)
-        clip = clip.with_effects([vfx.Crop(
-            x_center=w // 2, y_center=h // 2,
-            width=s, height=s,
-        )])
+        clip = clip.with_effects(
+            [
+                vfx.Crop(
+                    x_center=w // 2,
+                    y_center=h // 2,
+                    width=s,
+                    height=s,
+                )
+            ]
+        )
     clip = clip.with_effects([vfx.Resize((1080, 1080))])
 
     # Semi-transparent bottom bar
@@ -196,11 +210,15 @@ def make_overlay_video(
 
     if not filename:
         import time as _t
+
         filename = f"overlay-video-{int(_t.time())}.mp4"
     path = VIDEO_DIR / filename
     final.write_videofile(
-        str(path), fps=24, codec="libx264",
-        audio=False, logger=None,
+        str(path),
+        fps=24,
+        codec="libx264",
+        audio=False,
+        logger=None,
         preset="ultrafast",
     )
     for c in [final, clip]:

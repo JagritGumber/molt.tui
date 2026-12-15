@@ -110,8 +110,11 @@ def discover_reels(account: str = None, count: int = 5) -> list[str]:
     # Filter out already downloaded
     reels_db = _load_db()
     downloaded = set(reels_db.get("downloaded", []))
-    urls = [f"https://www.instagram.com/reel/{c}/" for c in codes
-            if f"https://www.instagram.com/reel/{c}/" not in downloaded]
+    urls = [
+        f"https://www.instagram.com/reel/{c}/"
+        for c in codes
+        if f"https://www.instagram.com/reel/{c}/" not in downloaded
+    ]
     return urls[:count]
 
 
@@ -130,10 +133,12 @@ async def discover_reels_via_cdp(cdp_host: str = "172.22.80.1", cdp_port: int = 
     page = await browser.get("https://www.instagram.com/reels/")
     await asyncio.sleep(5)
 
-    await page.send(cdp_mod.network.enable(
-        max_total_buffer_size=10000000,
-        max_resource_buffer_size=5000000,
-    ))
+    await page.send(
+        cdp_mod.network.enable(
+            max_total_buffer_size=10000000,
+            max_resource_buffer_size=5000000,
+        )
+    )
 
     request_map = {}
     all_codes = []
@@ -191,13 +196,18 @@ def download_reel(url: str) -> Path | None:
         result = subprocess.run(
             [
                 ytdlp,
-                "--format", "best[height<=1080]",
-                "--output", output_template,
+                "--format",
+                "best[height<=1080]",
+                "--output",
+                output_template,
                 "--no-playlist",
-                "--max-filesize", "50M",
+                "--max-filesize",
+                "50M",
                 url,
             ],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
         if result.returncode != 0:
             db["failed"].append(url)

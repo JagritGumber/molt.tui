@@ -25,17 +25,17 @@ from zoneinfo import ZoneInfo
 ET = ZoneInfo("America/New_York")
 
 # ── Active hours ──
-ACTIVE_START = 7   # 7 AM ET
-ACTIVE_END = 23    # 11 PM ET
+ACTIVE_START = 7  # 7 AM ET
+ACTIVE_END = 23  # 11 PM ET
 
 # ── Minimum gaps (seconds) ──
 MIN_GAPS = {
-    "post": 2.5 * 3600,          # 2.5 hours between posts
-    "analyze_trends": 10 * 60,   # 10 minutes
-    "engage": 60 * 60,           # 1 hour
+    "post": 2.5 * 3600,  # 2.5 hours between posts
+    "analyze_trends": 10 * 60,  # 10 minutes
+    "engage": 60 * 60,  # 1 hour
     "discover_reels": 2 * 3600,  # 2 hours between Instagram scrapes
-    "download_reels": 30 * 60,   # 30 minutes between download batches
-    "post_reel": 1.5 * 3600,     # 1.5 hours between reel posts (3-5/day)
+    "download_reels": 30 * 60,  # 30 minutes between download batches
+    "post_reel": 1.5 * 3600,  # 1.5 hours between reel posts (3-5/day)
 }
 
 # ── Jitter range (fraction of interval) ──
@@ -59,7 +59,7 @@ DAY_POST_WEIGHTS = {
 
 # Post time tiers (hour ranges, ET)
 POST_TIERS = [
-    (9, 11),   # Tier 1 - morning peak
+    (9, 11),  # Tier 1 - morning peak
     (12, 14),  # Tier 2 - lunch
     (15, 17),  # Tier 3 - afternoon
     (19, 21),  # Tier 4 - evening
@@ -175,11 +175,13 @@ class Scheduler:
             min(engage_count, ACTIVE_END - ACTIVE_START - 2),
         )
         for h in engage_hours:
-            tasks.append({
-                "type": "engage",
-                "hour": h,
-                "minute": random.randint(0, 59),
-            })
+            tasks.append(
+                {
+                    "type": "engage",
+                    "hour": h,
+                    "minute": random.randint(0, 59),
+                }
+            )
 
         return sorted(tasks, key=lambda t: (t["hour"], t["minute"]))
 

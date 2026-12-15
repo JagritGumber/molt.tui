@@ -85,7 +85,9 @@ def clear_stale_lock(stale_seconds: int = 4 * 60 * 60) -> tuple[bool, str]:
     return True, f"cleared-stale-lock age={age}s pid={pid}"
 
 
-def acquire_global_lock(task_type: str, task_id: str, stale_seconds: int = 4 * 60 * 60) -> tuple[bool, dict]:
+def acquire_global_lock(
+    task_type: str, task_id: str, stale_seconds: int = 4 * 60 * 60
+) -> tuple[bool, dict]:
     payload = {
         "task_id": task_id,
         "task_type": task_type,

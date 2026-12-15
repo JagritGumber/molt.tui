@@ -26,6 +26,7 @@ def _skip_if_missing(module_path, name):
 # EVAL-060: Trend -> Draft -> Queue
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+
 class TestTrendToDraftToQueue:
     @pytest.mark.network
     @pytest.mark.llm
@@ -64,12 +65,15 @@ class TestTrendToDraftToQueue:
             # Step 5: Queue it
             queued = gen.queue_draft(top_draft, trend=best)
             assert queued, "Failed to queue draft"
-            assert queued["status"] == "queued", \
+            assert queued["status"] == "queued", (
                 f"Expected status 'queued', got '{queued['status']}'"
-            assert len(queued["text"]) >= 10, \
+            )
+            assert len(queued["text"]) >= 10, (
                 f"Queued draft text too short: {len(queued['text'])} chars"
-            assert queued.get("trend_key") == best["key"], \
+            )
+            assert queued.get("trend_key") == best["key"], (
                 "Queued draft doesn't reference the trend"
+            )
 
         _run(_test())
 
@@ -77,6 +81,7 @@ class TestTrendToDraftToQueue:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-061: Queue -> Post (DESTRUCTIVE)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestQueueToPost:
     @pytest.mark.destructive
@@ -121,8 +126,9 @@ class TestQueueToPost:
 
             # Verify queue entry updated
             entry = gen.get_queue_entry(test_draft["draft_id"])
-            assert entry["status"] == "done", \
+            assert entry["status"] == "done", (
                 f"Queue entry status is '{entry['status']}', expected 'done'"
+            )
 
             await mgr.close()
 
@@ -132,6 +138,7 @@ class TestQueueToPost:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-062: 1-Hour Soak Test (scheduler stability)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestSoakTest:
     @pytest.mark.slow
@@ -161,21 +168,17 @@ class TestSoakTest:
             rss_end = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
             # Did it run the full hour?
-            assert elapsed >= 3500, \
-                f"Scheduler exited early at {elapsed:.0f}s (expected ~3600s)"
+            assert elapsed >= 3500, f"Scheduler exited early at {elapsed:.0f}s (expected ~3600s)"
 
             # Were tasks scheduled?
-            assert len(task_log) >= 10, \
-                f"Only {len(task_log)} events in 1 hour - too few"
+            assert len(task_log) >= 10, f"Only {len(task_log)} events in 1 hour - too few"
 
             # Memory check: RSS shouldn't double (leak indicator)
             rss_ratio = rss_end / max(rss_start, 1)
-            assert rss_ratio < 2.0, \
-                f"Memory grew {rss_ratio:.1f}x during soak test (possible leak)"
+            assert rss_ratio < 2.0, f"Memory grew {rss_ratio:.1f}x during soak test (possible leak)"
 
             # Check task diversity
             task_types = {e.get("type") for e in task_log}
-            assert "analyze_trends" in task_types, \
-                "No trend analysis scheduled in 1 hour"
+            assert "analyze_trends" in task_types, "No trend analysis scheduled in 1 hour"
 
         _run(_test())

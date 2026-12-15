@@ -18,12 +18,12 @@ IMAGE_DIR.mkdir(exist_ok=True)
 
 # ── Gradient backgrounds for cards ──
 GRADIENTS = [
-    ((30, 20, 60), (60, 30, 80)),       # purple
-    ((20, 35, 55), (25, 60, 80)),       # ocean
-    ((40, 20, 30), (70, 30, 50)),       # warm
-    ((15, 30, 35), (25, 55, 55)),       # teal
-    ((25, 25, 40), (50, 40, 70)),       # indigo
-    ((30, 30, 30), (50, 50, 50)),       # neutral
+    ((30, 20, 60), (60, 30, 80)),  # purple
+    ((20, 35, 55), (25, 60, 80)),  # ocean
+    ((40, 20, 30), (70, 30, 50)),  # warm
+    ((15, 30, 35), (25, 55, 55)),  # teal
+    ((25, 25, 40), (50, 40, 70)),  # indigo
+    ((30, 30, 30), (50, 50, 50)),  # neutral
 ]
 
 CORNER_RADIUS = 12
@@ -82,7 +82,9 @@ def _gradient_bg(w: int, h: int, colors=None) -> Image.Image:
 
 def _paste_rounded(bg: Image.Image, card: Image.Image, x: int, y: int):
     mask = Image.new("L", card.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, card.width - 1, card.height - 1], radius=CORNER_RADIUS, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [0, 0, card.width - 1, card.height - 1], radius=CORNER_RADIUS, fill=255
+    )
     bg.paste(card, (x, y), mask)
 
 
@@ -97,6 +99,7 @@ def _save(img: Image.Image, filename: str = None, prefix: str = "img") -> Path:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Code card (Carbon-style)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 def make_code_card(
     code: str,
@@ -133,22 +136,61 @@ def make_code_card(
     draw.text((90, 14), filename_label, fill=(150, 150, 150), font=hfont)
 
     # Code
-    keywords = {"fn", "let", "mut", "if", "else", "for", "while", "return", "use",
-                "struct", "impl", "pub", "async", "await", "def", "class", "import",
-                "from", "const", "var", "function", "export", "match", "enum", "type",
-                "self", "None", "True", "False", "in", "not", "and", "or", "try", "except"}
+    keywords = {
+        "fn",
+        "let",
+        "mut",
+        "if",
+        "else",
+        "for",
+        "while",
+        "return",
+        "use",
+        "struct",
+        "impl",
+        "pub",
+        "async",
+        "await",
+        "def",
+        "class",
+        "import",
+        "from",
+        "const",
+        "var",
+        "function",
+        "export",
+        "match",
+        "enum",
+        "type",
+        "self",
+        "None",
+        "True",
+        "False",
+        "in",
+        "not",
+        "and",
+        "or",
+        "try",
+        "except",
+    }
 
     y = header_h + pad
     for i, line in enumerate(lines):
         x = pad + 44
-        draw.text((pad + 4, y), f"{i+1:>3}", fill=CODE_COMMENT, font=font)
+        draw.text((pad + 4, y), f"{i + 1:>3}", fill=CODE_COMMENT, font=font)
         stripped = line.lstrip()
         indent = len(line) - len(stripped)
         x += indent * 9
 
         if stripped.startswith("//") or stripped.startswith("#"):
             draw.text((x, y), stripped, fill=CODE_COMMENT, font=font)
-        elif stripped.startswith('"') or stripped.startswith("'") or stripped.startswith('`') or stripped.startswith('f"') or stripped.startswith("f'"):
+        elif (
+            stripped.startswith('"')
+            or stripped.startswith("'")
+            or stripped.startswith("`")
+            or stripped.startswith('f"')
+            or stripped.startswith("f'")
+        ):
             draw.text((x, y), stripped, fill=CODE_STRING, font=font)
         else:
             for word in stripped.split():
@@ -176,6 +218,7 @@ def make_code_card(
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Terminal screenshot
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 def make_terminal_image(
     lines: list[str],
@@ -240,6 +283,7 @@ def make_terminal_image(
 # Tweet quote card (square, centered)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+
 def make_tweet_card(
     text: str,
     handle: str = "@mobtwts",
@@ -273,6 +317,7 @@ def make_tweet_card(
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Metrics card (stats with big numbers)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 def make_metrics_card(
     metrics: list[tuple[str, str]],
@@ -325,6 +370,7 @@ def make_metrics_card(
 # Milestone card (day counter, streak, achievement)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+
 def make_milestone_card(
     number: str,
     label: str,
@@ -356,7 +402,9 @@ def make_milestone_card(
     if subtitle:
         sbox = sub_font.getbbox(subtitle)
         sw = sbox[2] - sbox[0]
-        draw.text(((width - sw) // 2, height // 2 + 80), subtitle, fill=(90, 90, 100), font=sub_font)
+        draw.text(
+            ((width - sw) // 2, height // 2 + 80), subtitle, fill=(90, 90, 100), font=sub_font
+        )
 
     # Handle at bottom
     hfont = _font(14)

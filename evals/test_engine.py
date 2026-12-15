@@ -19,6 +19,7 @@ from agents.core.scheduler import ET
 class TestEngineDryRun:
     def test_engine_starts_and_dispatches(self, offline_engine, isolated_moltui_home: Path):
         """Engine dispatches trend analysis and writes logs into isolated state dir."""
+
         async def _test():
             start = time.monotonic()
             await offline_engine.task_analyze_trends()
@@ -39,6 +40,7 @@ class TestEngineDryRun:
         self, offline_engine, isolated_moltui_home: Path
     ):
         """Dual gate queues high-scoring draft with deterministic mock media."""
+
         async def _test():
             await offline_engine.task_analyze_trends()
 
@@ -109,6 +111,7 @@ class TestEngineDryRun:
         self, offline_engine, isolated_moltui_home: Path
     ):
         """Post in dry-run handles empty queue, then marks eligible draft dry-run."""
+
         async def _test():
             # Empty queue should be a clean no-op
             await offline_engine.task_post()
@@ -160,6 +163,7 @@ class TestEngineDryRun:
 
     def test_engage_dry_run(self, offline_engine, isolated_moltui_home: Path):
         """Engage in dry-run logs engage_dry without touching browser."""
+
         async def _test():
             await offline_engine.task_engage()
 
@@ -173,6 +177,7 @@ class TestEngineDryRun:
 
     def test_simulated_dispatch_cycle(self, offline_engine, isolated_moltui_home: Path):
         """Simulated-clock dispatch executes trends, post, and engage cleanly offline."""
+
         async def _test():
             base = datetime(2026, 3, 31, 9, 0, tzinfo=ET)
             dispatched = []
@@ -206,6 +211,7 @@ class TestEngineDryRun:
     @pytest.mark.slow
     def test_engine_5min_soak(self, offline_engine):
         """Engine runs for 5 minutes in offline dry-run without crashing."""
+
         async def _test():
             offline_engine.scheduler.is_active = lambda t: True
 

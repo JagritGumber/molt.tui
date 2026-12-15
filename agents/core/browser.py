@@ -11,10 +11,13 @@ import zendriver as zd
 def _get_wsl_gateway_ip() -> str | None:
     """Get the WSL2 gateway IP (Windows host) for cross-VM CDP."""
     try:
-        return subprocess.check_output(
-            ["sh", "-lc", "ip route | awk '/default/ {print $3}' | head -n1"],
-            text=True,
-        ).strip() or None
+        return (
+            subprocess.check_output(
+                ["sh", "-lc", "ip route | awk '/default/ {print $3}' | head -n1"],
+                text=True,
+            ).strip()
+            or None
+        )
     except Exception:
         return None
 

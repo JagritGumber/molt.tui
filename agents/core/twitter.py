@@ -29,7 +29,7 @@ SEL_UNLIKE = '[data-testid="unlike"]'
 SEL_REPLY = '[data-testid="reply"]'
 
 # ── DraftJS text insertion JS ──
-DRAFTJS_INSERT_JS = r'''
+DRAFTJS_INSERT_JS = r"""
 JSON.stringify((() => {
   const text = __TEXT__;
   const el = document.querySelector('[data-testid="tweetTextarea_0"][contenteditable="true"]')
@@ -48,7 +48,7 @@ JSON.stringify((() => {
   try { el.dispatchEvent(new InputEvent('input', {bubbles:true, cancelable:true, inputType:'insertText', data:text})); } catch (e) {}
   return {ok:true, exec_ok:execOk, text:(el.innerText || el.textContent || '').trim()};
 })())
-'''
+"""
 
 
 async def _human_delay(min_s: float = 0.5, max_s: float = 2.0):
@@ -114,11 +114,11 @@ class TwitterPage:
 
     async def fill_compose(self, text: str) -> bool:
         """Insert text into compose box via DraftJS injection."""
-        js = DRAFTJS_INSERT_JS.replace('__TEXT__', json.dumps(text))
+        js = DRAFTJS_INSERT_JS.replace("__TEXT__", json.dumps(text))
         try:
             raw = await self.page.evaluate(js)
             data = json.loads(raw) if isinstance(raw, str) else (raw or {})
-            return bool(data.get('ok') and text.strip() in (data.get('text') or ''))
+            return bool(data.get("ok") and text.strip() in (data.get("text") or ""))
         except Exception:
             return False
 
@@ -152,6 +152,7 @@ class TwitterPage:
         if not media_path:
             return True  # No media is fine
         from pathlib import Path
+
         if not Path(media_path).exists():
             print(f"  [media] file missing: {media_path}")
             return False
@@ -207,6 +208,7 @@ class TwitterPage:
     async def verify_post_on_profile(self, marker: str) -> bool:
         """Check if latest tweet on profile contains marker."""
         from agents.core.config import get_account_handle
+
         handle = get_account_handle()
         await self._nav(f"https://x.com/{handle}" if handle else "https://x.com/home")
         await _human_delay(2.0, 4.0)
@@ -224,7 +226,9 @@ class TwitterPage:
                 return False
             await _safe_click(caret)
             await _human_delay(0.5, 1.0)
-            delete_btn = await self.page.query_selector('[data-testid="Dropdown"] [role="menuitem"]')
+            delete_btn = await self.page.query_selector(
+                '[data-testid="Dropdown"] [role="menuitem"]'
+            )
             if delete_btn and "delete" in (delete_btn.text or "").lower():
                 await _safe_click(delete_btn)
                 await _human_delay(0.5, 1.0)
@@ -310,6 +314,7 @@ class TwitterPage:
     async def post_from_queue(self) -> bool:
         """Pick first queued draft and post it."""
         from agents.core.config import DRAFTS_FILE, load_json, save_json
+
         queue = load_json(DRAFTS_FILE, [])
         draft = None
         idx = -1

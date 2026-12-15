@@ -50,13 +50,15 @@ def _write_json(path: Path, value):
 
 def log_event(action: str, detail: str, status: str = "ok"):
     logs = _read_json(SCROLL_RUNNER_LOG, [])
-    logs.append({
-        "timestamp": int(time.time()),
-        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "action": action,
-        "status": status,
-        "detail": detail[:500],
-    })
+    logs.append(
+        {
+            "timestamp": int(time.time()),
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "action": action,
+            "status": status,
+            "detail": detail[:500],
+        }
+    )
     logs = logs[-500:]
     _write_json(SCROLL_RUNNER_LOG, logs)
     print(f"[{status}] {action}: {detail}")
@@ -93,7 +95,9 @@ async def run_scroll_session() -> int:
         session_log_start = len(existing_log)
 
         likes, follows, replies = await scroll_and_engage(browser, config, learnings)
-        log_event("session", f"feed session ended: {likes} likes, {follows} follows, {replies} replies")
+        log_event(
+            "session", f"feed session ended: {likes} likes, {follows} follows, {replies} replies"
+        )
 
         try:
             full_log = _read_json(ACTION_LOG, [])

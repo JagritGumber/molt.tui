@@ -190,7 +190,11 @@ class TestDraftPipelineOffline:
 
         # Partial + non-numeric LLM score entry preserves valid score and falls back for invalid one
         gen_partial = core_drafts.DraftGenerator(
-            llm=_FakeLLM(json_response={"scores": [{"overall": 8.5, "reason": "sharp"}, {"overall": "invalid"}]})
+            llm=_FakeLLM(
+                json_response={
+                    "scores": [{"overall": 8.5, "reason": "sharp"}, {"overall": "invalid"}]
+                }
+            )
         )
         scored_partial = asyncio.run(gen_partial.critique(drafts_in))
         assert len(scored_partial) == 2
@@ -201,7 +205,10 @@ class TestDraftPipelineOffline:
         monkeypatch.setattr(core_drafts, "DRAFTS_FILE", tmp_path / "drafts.json")
         gen = core_drafts.DraftGenerator(llm=_FakeLLM())
         queued = gen.queue_draft(
-            {"text": "sqlite wal mode handles more write QPS than most teams think", "draft_id": "d-1"},
+            {
+                "text": "sqlite wal mode handles more write QPS than most teams think",
+                "draft_id": "d-1",
+            },
             trend={"key": "sqlite"},
         )
         assert queued["status"] == "queued"
@@ -210,7 +217,9 @@ class TestDraftPipelineOffline:
         assert gen.get_queue_entry("missing") == {}
 
     def test_critique_handles_empty_list_and_nan_scores(self):
-        llm = _FakeLLM(json_response={"scores": [{"overall": float("nan")}, {"overall": float("inf")}]})
+        llm = _FakeLLM(
+            json_response={"scores": [{"overall": float("nan")}, {"overall": float("inf")}]}
+        )
         gen = core_drafts.DraftGenerator(llm=llm)
         assert asyncio.run(gen.critique([])) == []
 

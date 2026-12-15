@@ -49,8 +49,14 @@ def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-delay", action="store_true", help="skip the humanized pre-post delay")
     ap.add_argument("--delay-seconds", type=int, help="override pre-post delay seconds")
-    ap.add_argument("--windows", action="store_true", help="attach to the existing Windows debug browser")
-    ap.add_argument("--ignore-spacing", action="store_true", help="bypass the 6-hour spacing guard for explicit tests")
+    ap.add_argument(
+        "--windows", action="store_true", help="attach to the existing Windows debug browser"
+    )
+    ap.add_argument(
+        "--ignore-spacing",
+        action="store_true",
+        help="bypass the 6-hour spacing guard for explicit tests",
+    )
     ap.add_argument("--draft-id", help="post only the specified draft id")
     return ap.parse_args()
 
@@ -65,13 +71,15 @@ def _write_json(path: Path, value):
 
 def log_event(action: str, detail: str, status: str = "ok"):
     logs = _read_json(RUNNER_LOG, [])
-    logs.append({
-        "timestamp": int(time.time()),
-        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "action": action,
-        "status": status,
-        "detail": detail[:500],
-    })
+    logs.append(
+        {
+            "timestamp": int(time.time()),
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "action": action,
+            "status": status,
+            "detail": detail[:500],
+        }
+    )
     logs = logs[-500:]
     _write_json(RUNNER_LOG, logs)
     print(f"[{status}] {action}: {detail}")
@@ -105,7 +113,9 @@ def compute_retry_time(attempt_count: int) -> int:
     return int(time.time()) + backoff
 
 
-def pick_eligible_draft(queue: list[dict], draft_id: str | None = None) -> tuple[int, dict] | tuple[None, None]:
+def pick_eligible_draft(
+    queue: list[dict], draft_id: str | None = None
+) -> tuple[int, dict] | tuple[None, None]:
     now = int(time.time())
     for idx, draft in enumerate(queue):
         if draft_id and draft.get("draft_id") != draft_id:
@@ -188,7 +198,7 @@ async def wait_for_post_button(page, timeout_s: int = 120):
 
 
 async def verify_post_appeared(browser, expected_text: str, current_page=None, timeout_s: int = 45):
-    target = (expected_text or '').strip()
+    target = (expected_text or "").strip()
     if not target:
         return False
     needle = target[:80]
@@ -198,7 +208,7 @@ async def verify_post_appeared(browser, expected_text: str, current_page=None, t
     async def page_confirms_success(page) -> bool:
         try:
             raw = await page.evaluate(
-                r'''JSON.stringify((() => {
+                r"""JSON.stringify((() => {
                     const body = (document.body.innerText || '').slice(0, 12000);
                     const texts = Array.from(document.querySelectorAll('article[data-testid="tweet"] [lang]'))
                       .map(el => (el.innerText || el.textContent || '').trim())
@@ -209,10 +219,12 @@ async def verify_post_appeared(browser, expected_text: str, current_page=None, t
                         exact: texts.some(t => t === __EXACT__),
                         needle: texts.some(t => t.includes(__NEEDLE__)) || body.includes(__NEEDLE__),
                     };
-                })())'''.replace('__NEEDLE__', json.dumps(needle)).replace('__EXACT__', json.dumps(target))
+                })())""".replace("__NEEDLE__", json.dumps(needle)).replace(
+                    "__EXACT__", json.dumps(target)
+                )
             )
             data = json.loads(raw) if raw else {}
-            return bool(data.get('sent') or data.get('exact') or data.get('needle'))
+            return bool(data.get("sent") or data.get("exact") or data.get("needle"))
         except Exception:
             return False
 
@@ -221,7 +233,7 @@ async def verify_post_appeared(browser, expected_text: str, current_page=None, t
 
     urls = [
         account["profile_url"],
-        'https://x.com/home',
+        "https://x.com/home",
     ]
     while time.time() - start < timeout_s:
         for url in urls:
@@ -264,19 +276,20 @@ async def fill_compose(page, text: str):
 async def read_compose_text(page):
     try:
         return await page.evaluate(
-            r'''(() => {
+            r"""(() => {
                 const el = document.querySelector('[data-testid="tweetTextarea_0"][contenteditable="true"]');
                 if (!el) return '';
                 return (el.innerText || el.textContent || '').trim();
-            })()'''
+            })()"""
         )
     except Exception:
-        return ''
+        return ""
 
 
 async def insert_text_draftjs(page, text: str):
     import json
-    js = r'''
+
+    js = r"""
 JSON.stringify((() => {
   const text = __TEXT__;
   const el = document.querySelector('[data-testid="tweetTextarea_0"][contenteditable="true"]');
@@ -294,11 +307,11 @@ JSON.stringify((() => {
   try { el.dispatchEvent(new InputEvent('input', {bubbles:true, cancelable:true, inputType:'insertText', data:text})); } catch (e) {}
   return {ok:true, exec_ok:execOk, text:(el.innerText || el.textContent || '').trim()};
 })())
-'''.replace('__TEXT__', json.dumps(text))
+""".replace("__TEXT__", json.dumps(text))
     try:
         raw = await page.evaluate(js)
         data = json.loads(raw) if raw else {}
-        return bool(data.get('ok') and text.strip() in (data.get('text') or ''))
+        return bool(data.get("ok") and text.strip() in (data.get("text") or ""))
     except Exception:
         return False
 
@@ -316,7 +329,7 @@ async def find_visible_compose(page):
 async def page_looks_hydrated(page):
     try:
         raw = await page.evaluate(
-            r'''JSON.stringify((() => {
+            r"""JSON.stringify((() => {
                 const body = (document.body.innerText || '').trim();
                 return {
                     url: location.href,
@@ -326,15 +339,14 @@ async def page_looks_hydrated(page):
                     has_whats_happening: body.includes("What’s happening?") || body.includes("What's happening?"),
                     has_compose: !!document.querySelector('[data-testid="tweetTextarea_0"], [role="textbox"], [data-testid="SideNav_NewTweet_Button"]'),
                 };
-            })())'''
+            })())"""
         )
         data = json.loads(raw) if raw else {}
-        if data.get('has_compose'):
+        if data.get("has_compose"):
             return True
-        body_len = int(data.get('body_len', 0) or 0)
+        body_len = int(data.get("body_len", 0) or 0)
         signal_hits = sum(
-            1 for key in ('has_for_you', 'has_following', 'has_whats_happening')
-            if data.get(key)
+            1 for key in ("has_for_you", "has_following", "has_whats_happening") if data.get(key)
         )
         return body_len > 300 and signal_hits >= 2
     except Exception:
@@ -344,7 +356,7 @@ async def page_looks_hydrated(page):
 async def get_hydrated_home_page(browser, attempts: int = 4):
     last_page = None
     for attempt in range(attempts):
-        page = await browser.get('https://x.com/home')
+        page = await browser.get("https://x.com/home")
         last_page = page
         await asyncio.sleep(6 + attempt)
         if await page_looks_hydrated(page):
@@ -376,12 +388,12 @@ async def ensure_compose_ready(page):
             return compose
         try:
             clicked = await page.evaluate(
-                r'''(() => {
+                r"""(() => {
                     const btn = document.querySelector('[data-testid="SideNav_NewTweet_Button"]');
                     if (!btn) return false;
                     btn.click();
                     return true;
-                })()'''
+                })()"""
             )
             if clicked:
                 await asyncio.sleep(4)
@@ -418,11 +430,20 @@ async def maybe_upload_media(page, media_path: str | None):
     return True, "media upload likely complete"
 
 
-async def post_one_draft(no_delay: bool = False, delay_seconds: int | None = None, ignore_spacing: bool = False, target_draft_id: str | None = None) -> int:
+async def post_one_draft(
+    no_delay: bool = False,
+    delay_seconds: int | None = None,
+    ignore_spacing: bool = False,
+    target_draft_id: str | None = None,
+) -> int:
     queue = load_queue()
     idx, draft = pick_eligible_draft(queue, draft_id=target_draft_id)
     if draft is None:
-        detail = f"draft {target_draft_id} not eligible" if target_draft_id else "no eligible queued draft"
+        detail = (
+            f"draft {target_draft_id} not eligible"
+            if target_draft_id
+            else "no eligible queued draft"
+        )
         log_event("draft", detail, "skip")
         return 0
     draft = claim_draft(queue, idx)
@@ -467,53 +488,59 @@ async def post_one_draft(no_delay: bool = False, delay_seconds: int | None = Non
         if not ok:
             log_event("compose", "compose box not found", "fail")
             mark_draft_failed(draft_id, "compose box missing")
-            append_history({
-                "timestamp": now,
-                "status": "failed",
-                "reason": "compose box missing",
-                "text": text[:200],
-                "mode": draft.get("mode"),
-                "trend_key": draft.get("trend_key"),
-                "hook_style": draft.get("hook_style"),
-                "source_labels": draft.get("source_labels", []),
-                "tags": draft.get("tags", []),
-            })
+            append_history(
+                {
+                    "timestamp": now,
+                    "status": "failed",
+                    "reason": "compose box missing",
+                    "text": text[:200],
+                    "mode": draft.get("mode"),
+                    "trend_key": draft.get("trend_key"),
+                    "hook_style": draft.get("hook_style"),
+                    "source_labels": draft.get("source_labels", []),
+                    "tags": draft.get("tags", []),
+                }
+            )
             return 1
 
         media_ok, media_msg = await maybe_upload_media(page, media_path)
         log_event("media", media_msg, "ok" if media_ok else "fail")
         if not media_ok:
             mark_draft_failed(draft_id, media_msg, permanent=("missing" in media_msg.lower()))
-            append_history({
-                "timestamp": now,
-                "status": "failed",
-                "reason": media_msg,
-                "text": text[:200],
-                "media_path": media_path,
-                "mode": draft.get("mode"),
-                "trend_key": draft.get("trend_key"),
-                "hook_style": draft.get("hook_style"),
-                "source_labels": draft.get("source_labels", []),
-                "tags": draft.get("tags", []),
-            })
+            append_history(
+                {
+                    "timestamp": now,
+                    "status": "failed",
+                    "reason": media_msg,
+                    "text": text[:200],
+                    "media_path": media_path,
+                    "mode": draft.get("mode"),
+                    "trend_key": draft.get("trend_key"),
+                    "hook_style": draft.get("hook_style"),
+                    "source_labels": draft.get("source_labels", []),
+                    "tags": draft.get("tags", []),
+                }
+            )
             return 1
 
         btn = await wait_for_post_button(page)
         if not btn:
             log_event("post", "post button never became enabled", "fail")
             mark_draft_failed(draft_id, "button disabled")
-            append_history({
-                "timestamp": now,
-                "status": "failed",
-                "reason": "button disabled",
-                "text": text[:200],
-                "media_path": media_path,
-                "mode": draft.get("mode"),
-                "trend_key": draft.get("trend_key"),
-                "hook_style": draft.get("hook_style"),
-                "source_labels": draft.get("source_labels", []),
-                "tags": draft.get("tags", []),
-            })
+            append_history(
+                {
+                    "timestamp": now,
+                    "status": "failed",
+                    "reason": "button disabled",
+                    "text": text[:200],
+                    "media_path": media_path,
+                    "mode": draft.get("mode"),
+                    "trend_key": draft.get("trend_key"),
+                    "hook_style": draft.get("hook_style"),
+                    "source_labels": draft.get("source_labels", []),
+                    "tags": draft.get("tags", []),
+                }
+            )
             return 1
 
         await btn.click()
@@ -523,34 +550,38 @@ async def post_one_draft(no_delay: bool = False, delay_seconds: int | None = Non
         if not verified:
             log_event("post", "post click happened but verification failed", "fail")
             mark_draft_failed(draft_id, "post verification failed")
-            append_history({
+            append_history(
+                {
+                    "timestamp": int(time.time()),
+                    "status": "failed",
+                    "reason": "post verification failed",
+                    "text": text[:200],
+                    "media_path": media_path,
+                    "mode": draft.get("mode"),
+                    "trend_key": draft.get("trend_key"),
+                    "hook_style": draft.get("hook_style"),
+                    "source_labels": draft.get("source_labels", []),
+                    "tags": draft.get("tags", []),
+                }
+            )
+            return 1
+
+        remove_draft(draft_id)
+
+        append_history(
+            {
                 "timestamp": int(time.time()),
-                "status": "failed",
-                "reason": "post verification failed",
-                "text": text[:200],
+                "status": "posted",
+                "text": text[:280],
                 "media_path": media_path,
                 "mode": draft.get("mode"),
                 "trend_key": draft.get("trend_key"),
                 "hook_style": draft.get("hook_style"),
                 "source_labels": draft.get("source_labels", []),
+                "source_urls": draft.get("source_urls", []),
                 "tags": draft.get("tags", []),
-            })
-            return 1
-
-        remove_draft(draft_id)
-
-        append_history({
-            "timestamp": int(time.time()),
-            "status": "posted",
-            "text": text[:280],
-            "media_path": media_path,
-            "mode": draft.get("mode"),
-            "trend_key": draft.get("trend_key"),
-            "hook_style": draft.get("hook_style"),
-            "source_labels": draft.get("source_labels", []),
-            "source_urls": draft.get("source_urls", []),
-            "tags": draft.get("tags", []),
-        })
+            }
+        )
         log_event("post", f"posted draft: {text[:80]}")
         return 0
     finally:
@@ -561,4 +592,13 @@ async def post_one_draft(no_delay: bool = False, delay_seconds: int | None = Non
 
 if __name__ == "__main__":
     args = parse_args()
-    raise SystemExit(asyncio.run(post_one_draft(no_delay=args.no_delay, delay_seconds=args.delay_seconds, ignore_spacing=args.ignore_spacing, target_draft_id=args.draft_id)))
+    raise SystemExit(
+        asyncio.run(
+            post_one_draft(
+                no_delay=args.no_delay,
+                delay_seconds=args.delay_seconds,
+                ignore_spacing=args.ignore_spacing,
+                target_draft_id=args.draft_id,
+            )
+        )
+    )

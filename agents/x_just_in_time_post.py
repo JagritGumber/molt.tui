@@ -52,25 +52,30 @@ def _write_json(path: Path, value):
 
 def log_event(action: str, detail: str, status: str = "ok"):
     logs = _read_json(JIT_LOG, [])
-    logs.append({
-        "timestamp": int(time.time()),
-        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "action": action,
-        "status": status,
-        "detail": detail[:800],
-    })
+    logs.append(
+        {
+            "timestamp": int(time.time()),
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "action": action,
+            "status": status,
+            "detail": detail[:800],
+        }
+    )
     logs = logs[-500:]
     _write_json(JIT_LOG, logs)
     print(f"[{status}] {action}: {detail}")
 
 
 def load_policy() -> dict:
-    return _read_json(POST_POLICY, {
-        "mode_weights": {"FOMO": 1.0, "Creating": 1.0, "Knowledge": 1.0},
-        "source_weights": {"x-visible-ingest": 1.0, "hacker-news": 1.0, "rss": 1.0},
-        "trend_weights": {},
-        "hook_style_weights": {"direct": 1.0, "thesis": 1.0, "hard-truth": 1.0},
-    })
+    return _read_json(
+        POST_POLICY,
+        {
+            "mode_weights": {"FOMO": 1.0, "Creating": 1.0, "Knowledge": 1.0},
+            "source_weights": {"x-visible-ingest": 1.0, "hacker-news": 1.0, "rss": 1.0},
+            "trend_weights": {},
+            "hook_style_weights": {"direct": 1.0, "thesis": 1.0, "hard-truth": 1.0},
+        },
+    )
 
 
 def choose_trend(trends: list[dict], policy: dict) -> dict | None:
@@ -84,7 +89,9 @@ def choose_trend(trends: list[dict], policy: dict) -> dict | None:
         creator = float(trend.get("creator_relevance", 0.0))
         signal_count = int(trend.get("signal_count", 0))
         ttl = int(trend.get("ttl_minutes", 180))
-        adjusted = score + 0.15 * creator + min(signal_count / 15.0, 0.15) + (0.08 if ttl <= 120 else 0.02)
+        adjusted = (
+            score + 0.15 * creator + min(signal_count / 15.0, 0.15) + (0.08 if ttl <= 120 else 0.02)
+        )
         if adjusted > best_score:
             best = trend
             best_score = adjusted
@@ -194,7 +201,7 @@ Hard constraints:
 - do NOT open with a source title copied into the post
 
 Trend info:
-- trend key: {trend.get('trend_key')}
+- trend key: {trend.get("trend_key")}
 - tags: {tags}
 - creator angle: {creator_angle}
 - sample titles:
@@ -203,16 +210,19 @@ Trend info:
 Write only the post text."""
     try:
         import urllib.request
+
         req = urllib.request.Request(
             "https://api.z.ai/api/paas/v4/chat/completions",
-            data=json.dumps({
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 180,
-                "temperature": 0.9,
-                "stream": False,
-                "thinking": {"type": "disabled"},
-            }).encode(),
+            data=json.dumps(
+                {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 180,
+                    "temperature": 0.9,
+                    "stream": False,
+                    "thinking": {"type": "disabled"},
+                }
+            ).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
         )
         resp = urllib.request.urlopen(req, timeout=20)
@@ -235,7 +245,14 @@ def build_draft_entry(text: str, trend: dict, hook_style: str) -> dict:
         "mode": trend.get("recommended_mode"),
         "trend_key": trend.get("trend_key"),
         "hook_style": hook_style,
-        "source_labels": sorted({u.split('/')[2] if u.startswith('http') else trend.get('recommended_mode', 'unknown') for u in trend.get('sample_urls', [])[:3]}),
+        "source_labels": sorted(
+            {
+                u.split("/")[2]
+                if u.startswith("http")
+                else trend.get("recommended_mode", "unknown")
+                for u in trend.get("sample_urls", [])[:3]
+            }
+        ),
         "source_urls": trend.get("sample_urls", [])[:5],
         "tags": trend.get("tags", [])[:8],
         "creator_angle": trend.get("creator_angle"),
@@ -256,10 +273,17 @@ async def maybe_post_now(post_now: bool, draft_id: str | None):
         return 0
     env = os.environ.copy()
     env["X_POST_DELAY_SECONDS"] = "0"
-    cmd = [sys.executable, str(Path(__file__).resolve().parent / "x_post_runner.py"), "--windows", "--no-delay"]
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve().parent / "x_post_runner.py"),
+        "--windows",
+        "--no-delay",
+    ]
     if draft_id:
         cmd += ["--draft-id", draft_id]
-    proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(Path(__file__).resolve().parent.parent), env=env)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, cwd=str(Path(__file__).resolve().parent.parent), env=env
+    )
     return await proc.wait()
 
 
@@ -269,7 +293,11 @@ async def run_pipeline(args) -> int:
     if not args.lock_already_held:
         acquired, info = acquire_global_lock("jit-post", lock_id, stale_seconds=STALE_LOCK_SECONDS)
         if not acquired:
-            log_event("lock", f"busy: {info.get('task_type', 'unknown')} {info.get('task_id', '')}", "skip")
+            log_event(
+                "lock",
+                f"busy: {info.get('task_type', 'unknown')} {info.get('task_id', '')}",
+                "skip",
+            )
             return 0
         lock_acquired = True
         log_event("lock", "acquired")
@@ -284,7 +312,9 @@ async def run_pipeline(args) -> int:
             return 1
 
         hook_style = choose_hook_style(policy, trend.get("recommended_mode", "Knowledge"))
-        draft = sanitize_generated_draft(llm_generate_draft(trend, hook_style)) or heuristic_draft(trend, hook_style)
+        draft = sanitize_generated_draft(llm_generate_draft(trend, hook_style)) or heuristic_draft(
+            trend, hook_style
+        )
         draft = draft.strip()
         if not draft:
             log_event("draft", "empty draft generated", "fail")
@@ -321,9 +351,19 @@ async def run_pipeline(args) -> int:
 
 def parse_args():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true", help="Generate and queue draft, but do not post")
-    ap.add_argument("--post-now", action="store_true", help="Post immediately after queueing using x_post_runner")
-    ap.add_argument("--lock-already-held", action="store_true", help="skip taking the global lock because the dispatcher already holds it")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="Generate and queue draft, but do not post"
+    )
+    ap.add_argument(
+        "--post-now",
+        action="store_true",
+        help="Post immediately after queueing using x_post_runner",
+    )
+    ap.add_argument(
+        "--lock-already-held",
+        action="store_true",
+        help="skip taking the global lock because the dispatcher already holds it",
+    )
     return ap.parse_args()
 
 

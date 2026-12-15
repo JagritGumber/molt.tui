@@ -19,9 +19,11 @@ ET = ZoneInfo("America/New_York")
 
 # ── Helpers to import scheduler (fail clearly if not built yet) ──
 
+
 def _import_scheduler():
     try:
         from agents.core.scheduler import Scheduler
+
         return Scheduler
     except ImportError:
         pytest.skip("agents.core.scheduler not built yet - eval defines the contract")
@@ -30,6 +32,7 @@ def _import_scheduler():
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-040: Timezone awareness
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestTimezoneAwareness:
     """Scheduler must know when US East Coast is awake."""
@@ -85,6 +88,7 @@ class TestTimezoneAwareness:
 # EVAL-041: Task interval spacing
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+
 class TestTaskSpacing:
     """Scheduler must enforce minimum gaps between same-type tasks."""
 
@@ -94,8 +98,9 @@ class TestTaskSpacing:
         now = datetime(2026, 3, 31, 10, 0, tzinfo=ET)
         s.record_task("post", now)
         # 1 hour later - too soon (min 2-3hr gap for posts)
-        assert not s.can_run("post", now + timedelta(hours=1)), \
+        assert not s.can_run("post", now + timedelta(hours=1)), (
             "Should not allow posting 1hr after last post"
+        )
 
     def test_post_after_gap_allowed(self):
         Scheduler = _import_scheduler()
@@ -103,8 +108,9 @@ class TestTaskSpacing:
         now = datetime(2026, 3, 31, 10, 0, tzinfo=ET)
         s.record_task("post", now)
         # 4 hours later - should be fine
-        assert s.can_run("post", now + timedelta(hours=4)), \
+        assert s.can_run("post", now + timedelta(hours=4)), (
             "Should allow posting 4hr after last post"
+        )
 
     def test_trend_analysis_high_frequency(self):
         """Trend analysis can run every 10-20 min, not restricted like posts."""
@@ -113,8 +119,9 @@ class TestTaskSpacing:
         now = datetime(2026, 3, 31, 10, 0, tzinfo=ET)
         s.record_task("analyze_trends", now)
         # 15 minutes later should be fine
-        assert s.can_run("analyze_trends", now + timedelta(minutes=15)), \
+        assert s.can_run("analyze_trends", now + timedelta(minutes=15)), (
             "Trend analysis should be allowed every 10-20 minutes"
+        )
 
     def test_engage_spacing(self):
         """Engagement sessions need 1-2hr gaps."""
@@ -123,16 +130,19 @@ class TestTaskSpacing:
         now = datetime(2026, 3, 31, 10, 0, tzinfo=ET)
         s.record_task("engage", now)
         # 30 min later - too soon
-        assert not s.can_run("engage", now + timedelta(minutes=30)), \
+        assert not s.can_run("engage", now + timedelta(minutes=30)), (
             "Engagement too soon after last session"
+        )
         # 2 hours later - ok
-        assert s.can_run("engage", now + timedelta(hours=2)), \
+        assert s.can_run("engage", now + timedelta(hours=2)), (
             "Engagement should be allowed 2hr after last session"
+        )
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-042: Weekend behavior
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestWeekendBehavior:
     """Weekends should be low activity. Saturday near-skip, Sunday evening only."""
@@ -156,8 +166,7 @@ class TestWeekendBehavior:
         if post_tasks:
             # Any Sunday posts should be evening (after 6 PM)
             for t in post_tasks:
-                assert t["hour"] >= 18, \
-                    f"Sunday posts should be evening only, got hour={t['hour']}"
+                assert t["hour"] >= 18, f"Sunday posts should be evening only, got hour={t['hour']}"
 
     def test_tuesday_is_power_day(self):
         """Tuesday should have the most posts (research says best day)."""
@@ -169,13 +178,15 @@ class TestWeekendBehavior:
         sat_tasks = s.get_day_schedule(sat)
         tue_posts = sum(1 for t in tue_tasks if t["type"] == "post")
         sat_posts = sum(1 for t in sat_tasks if t["type"] == "post")
-        assert tue_posts > sat_posts, \
+        assert tue_posts > sat_posts, (
             f"Tuesday ({tue_posts} posts) should have more posts than Saturday ({sat_posts})"
+        )
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-043: Jitter (anti-bot randomness)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestJitter:
     """All timing must have randomness. Robotic intervals = bot detection."""
@@ -185,18 +196,15 @@ class TestJitter:
         s = Scheduler()
         base = datetime(2026, 3, 31, 9, 0, tzinfo=ET)  # Tuesday 9 AM
         times = s.get_next_n_times("analyze_trends", base, n=10)
-        intervals = [
-            (times[i+1] - times[i]).total_seconds()
-            for i in range(len(times) - 1)
-        ]
+        intervals = [(times[i + 1] - times[i]).total_seconds() for i in range(len(times) - 1)]
         # Intervals should vary - not all exactly the same
-        assert len(set(int(i) for i in intervals)) > 1, \
+        assert len(set(int(i) for i in intervals)) > 1, (
             f"All intervals identical ({intervals[0]}s) - too robotic"
+        )
         # Standard deviation should be meaningful (> 60 seconds)
         if len(intervals) >= 3:
             sd = statistics.stdev(intervals)
-            assert sd > 30, \
-                f"Interval stddev={sd:.0f}s too low - needs more jitter (> 30s)"
+            assert sd > 30, f"Interval stddev={sd:.0f}s too low - needs more jitter (> 30s)"
 
     def test_post_times_not_on_the_hour(self):
         """Posts shouldn't always land on :00 or :30."""
@@ -206,13 +214,13 @@ class TestJitter:
         times = s.get_next_n_times("post", base, n=5)
         minutes = [t.minute for t in times]
         # Not all on the same minute
-        assert len(set(minutes)) > 1, \
-            f"All posts at minute={minutes[0]} - too predictable"
+        assert len(set(minutes)) > 1, f"All posts at minute={minutes[0]} - too predictable"
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # EVAL-044: Full day schedule shape
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 
 class TestDayScheduleShape:
     """A full Tuesday schedule must match US engagement research."""
@@ -224,8 +232,9 @@ class TestDayScheduleShape:
         tasks = s.get_day_schedule(tue)
         for t in tasks:
             if t["type"] == "post":
-                assert 7 <= t["hour"] <= 22, \
+                assert 7 <= t["hour"] <= 22, (
                     f"Post scheduled at {t['hour']}:00 - outside active hours"
+                )
 
     def test_post_count_weekday(self):
         Scheduler = _import_scheduler()
@@ -233,8 +242,7 @@ class TestDayScheduleShape:
         tue = datetime(2026, 3, 31, 0, 0, tzinfo=ET)
         tasks = s.get_day_schedule(tue)
         post_count = sum(1 for t in tasks if t["type"] == "post")
-        assert 2 <= post_count <= 4, \
-            f"Weekday should have 2-4 posts, got {post_count}"
+        assert 2 <= post_count <= 4, f"Weekday should have 2-4 posts, got {post_count}"
 
     def test_trend_analysis_frequency(self):
         Scheduler = _import_scheduler()
@@ -243,8 +251,7 @@ class TestDayScheduleShape:
         tasks = s.get_day_schedule(tue)
         trend_count = sum(1 for t in tasks if t["type"] == "analyze_trends")
         # Active hours ~15hrs, every 10-20 min = ~45-90 runs
-        assert trend_count >= 30, \
-            f"Expected 30+ trend analyses per day, got {trend_count}"
+        assert trend_count >= 30, f"Expected 30+ trend analyses per day, got {trend_count}"
 
     def test_engagement_sessions_exist(self):
         Scheduler = _import_scheduler()
@@ -260,12 +267,8 @@ class TestDayScheduleShape:
         s = Scheduler()
         tue = datetime(2026, 3, 31, 0, 0, tzinfo=ET)
         tasks = s.get_day_schedule(tue)
-        morning_posts = [
-            t for t in tasks
-            if t["type"] == "post" and 9 <= t["hour"] <= 11
-        ]
-        assert len(morning_posts) >= 1, \
-            "Should have at least 1 post in the 9-11 AM peak window"
+        morning_posts = [t for t in tasks if t["type"] == "post" and 9 <= t["hour"] <= 11]
+        assert len(morning_posts) >= 1, "Should have at least 1 post in the 9-11 AM peak window"
 
 
 class TestSchedulerEdgeCases:

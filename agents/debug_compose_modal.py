@@ -6,9 +6,9 @@ from x_browser import launch_browser
 
 async def main():
     browser = await launch_browser(headless=False)
-    page = await browser.get('https://x.com/compose/post')
+    page = await browser.get("https://x.com/compose/post")
     await asyncio.sleep(8)
-    raw = await page.evaluate(r'''
+    raw = await page.evaluate(r"""
 JSON.stringify((() => {
   const pick = (els) => Array.from(els).map((el, i) => {
     const r = el.getBoundingClientRect();
@@ -38,8 +38,9 @@ JSON.stringify((() => {
     dialogs: pick(document.querySelectorAll('[role="dialog"]')),
   };
 })())
-''')
+""")
     print(raw)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     asyncio.run(main())

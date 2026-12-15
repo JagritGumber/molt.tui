@@ -6,7 +6,7 @@ from x_browser import launch_browser
 
 async def main():
     browser = await launch_browser(headless=False)
-    page = await browser.get('https://x.com/home')
+    page = await browser.get("https://x.com/home")
     await asyncio.sleep(8)
     data = await page.evaluate("""
 () => ({
@@ -19,5 +19,6 @@ async def main():
 """)
     print(data)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     asyncio.run(main())

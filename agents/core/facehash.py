@@ -15,22 +15,29 @@ IMAGE_DIR.mkdir(exist_ok=True)
 
 # Facehash color palette (from the npm package)
 COLORS = [
-    (255, 107, 107),   # red
-    (255, 159, 67),    # orange
-    (254, 202, 87),    # yellow
-    (29, 209, 161),    # green
-    (72, 219, 251),    # cyan
-    (84, 160, 255),    # blue
-    (95, 39, 205),     # indigo
-    (200, 80, 192),    # purple
-    (255, 121, 198),   # pink
-    (0, 210, 211),     # teal
+    (255, 107, 107),  # red
+    (255, 159, 67),  # orange
+    (254, 202, 87),  # yellow
+    (29, 209, 161),  # green
+    (72, 219, 251),  # cyan
+    (84, 160, 255),  # blue
+    (95, 39, 205),  # indigo
+    (200, 80, 192),  # purple
+    (255, 121, 198),  # pink
+    (0, 210, 211),  # teal
 ]
 
 # 9 look directions (rotation offsets for the face)
 LOOK_DIRS = [
-    (-1, 1), (1, 1), (1, 0), (0, 1), (-1, 0),
-    (0, 0), (0, -1), (-1, -1), (1, -1),
+    (-1, 1),
+    (1, 1),
+    (1, 0),
+    (0, 1),
+    (-1, 0),
+    (0, 0),
+    (0, -1),
+    (-1, -1),
+    (1, -1),
 ]
 
 
