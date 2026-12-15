@@ -4,7 +4,42 @@
 import { existsSync, mkdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { atomicWriteJson, getConfigDir } from "../utils/config.ts";
+import {
+  buildMemoryIndex,
+  computeMemoryRecencyWeight,
+  DEFAULT_HALF_LIFE_HOURS,
+  DEFAULT_MIN_RECENCY_WEIGHT,
+  normalizeMemoryTag,
+  normalizeMemoryTags,
+  retrieveMemoryNotes,
+  searchMemoryByTags,
+  tokenizeMemoryText,
+  type MemoryIndex,
+  type MemoryNote,
+  type MemoryNoteType,
+  type MemoryRetrievalOptions,
+  type RetrievedMemoryNote,
+  type TagSearchOptions,
+} from "./memory-index.ts";
 import { isValidAgentId } from "./personality.ts";
+
+export {
+  buildMemoryIndex,
+  computeMemoryRecencyWeight,
+  DEFAULT_HALF_LIFE_HOURS,
+  DEFAULT_MIN_RECENCY_WEIGHT,
+  normalizeMemoryTag,
+  normalizeMemoryTags,
+  retrieveMemoryNotes,
+  searchMemoryByTags,
+  tokenizeMemoryText,
+  type MemoryIndex,
+  type MemoryNote,
+  type MemoryNoteType,
+  type MemoryRetrievalOptions,
+  type RetrievedMemoryNote,
+  type TagSearchOptions,
+};
 
 export interface Learning {
   id: string;
@@ -13,6 +48,7 @@ export interface Learning {
   lesson: string;       // what the agent learned
   context?: string;     // what triggered the learning (e.g. rejected post)
   strength: number;     // 1-5, higher = more important
+  tags?: string[];      // normalized lowercase tags for indexed search
 }
 
 function resolveLearningsDir(): string {
@@ -54,6 +90,9 @@ function normalizeLearning(raw: unknown): Learning | null {
     typeof obj.type === "string" && VALID_LEARNING_TYPES.has(obj.type as Learning["type"])
       ? (obj.type as Learning["type"])
       : "correction";
+  const tags = Array.isArray(obj.tags)
+    ? normalizeMemoryTags(obj.tags.filter((t): t is string => typeof t === "string"))
+    : [];
   return {
     id: obj.id,
     timestamp: typeof obj.timestamp === "string" ? obj.timestamp : "",
@@ -61,6 +100,7 @@ function normalizeLearning(raw: unknown): Learning | null {
     lesson: obj.lesson.trim(),
     context: typeof obj.context === "string" ? obj.context : undefined,
     strength: clampStrength(typeof obj.strength === "number" ? obj.strength : 3),
+    ...(tags.length > 0 ? { tags } : {}),
   };
 }
 
@@ -89,13 +129,18 @@ export function addLearning(agentId: string, learning: Omit<Learning, "id" | "ti
   }
   ensureDir();
   const learnings = getLearnings(agentId);
+  const normTags = normalizeMemoryTags(learning.tags);
   const entry: Learning = {
     ...learning,
     lesson: learning.lesson.trim(),
     strength: clampStrength(learning.strength),
+    ...(normTags.length > 0 ? { tags: normTags } : {}),
     id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
     timestamp: new Date().toISOString(),
   };
+  if (normTags.length === 0) {
+    delete entry.tags;
+  }
   learnings.push(entry);
 
   // Keep max 100 learnings, drop oldest low-strength ones first
@@ -147,4 +192,52 @@ export function buildLearningPrompt(agentId: string): string {
   if (sections.length === 0) return "";
 
   return `\nLEARNED BEHAVIORS (from past interactions, follow these strictly):\n${sections.join("\n")}`;
+}
+
+export function buildAgentMemoryIndex(agentId: string): MemoryIndex {
+  return buildMemoryIndex(getLearnings(agentId));
+}
+
+export function searchLearningsByTags(
+  agentId: string,
+  tags: readonly string[],
+  options: TagSearchOptions = {},
+): Learning[] {
+  return searchMemoryByTags(getLearnings(agentId), tags, options);
+}
+
+export function retrieveLearnings(
+  agentId: string,
+  options: MemoryRetrievalOptions = {},
+): RetrievedMemoryNote[] {
+  return retrieveMemoryNotes(getLearnings(agentId), options);
+}
+
+export function buildContextualLearningPrompt(
+  agentId: string,
+  options: MemoryRetrievalOptions = {},
+): string {
+  const retrieved = retrieveLearnings(agentId, {
+    limit: 12,
+    ...options,
+  });
+  if (retrieved.length === 0) return "";
+
+  const labelByType: Record<Learning["type"], string> = {
+    avoid: "DON'T",
+    prefer: "DO",
+    style: "STYLE",
+    tone: "TONE",
+    correction: "LEARNED",
+    topic: "TOPIC",
+  };
+
+  const lines = retrieved.map((entry) => {
+    const label = labelByType[entry.note.type];
+    const tagSuffix =
+      entry.note.tags && entry.note.tags.length > 0 ? ` [${entry.note.tags.join(", ")}]` : "";
+    return `- ${label}: ${entry.note.lesson}${tagSuffix}`;
+  });
+
+  return `\nRELEVANT MEMORY NOTES:\n${lines.join("\n")}`;
 }
