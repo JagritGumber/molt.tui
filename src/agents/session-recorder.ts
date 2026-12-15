@@ -4,6 +4,27 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { getConfigDir } from "../utils/config.ts";
+import {
+  applySessionMiddleware,
+  createRedactionMiddleware,
+  isSensitiveKey,
+  redactSessionEvent,
+  redactString,
+  redactValue,
+  type RedactionOptions,
+  type SessionEventMiddleware,
+} from "./redaction.ts";
+
+export {
+  applySessionMiddleware,
+  createRedactionMiddleware,
+  isSensitiveKey,
+  redactSessionEvent,
+  redactString,
+  redactValue,
+  type RedactionOptions,
+  type SessionEventMiddleware,
+};
 
 export type SessionEventKind =
   | "session_start"
@@ -33,6 +54,8 @@ export interface SessionRecorderOptions {
   clock?: () => number;
   maxEvents?: number;
   metadata?: Record<string, unknown>;
+  redact?: boolean | RedactionOptions;
+  middleware?: SessionEventMiddleware[];
 }
 
 export interface SessionFilter {
@@ -41,9 +64,14 @@ export interface SessionFilter {
   sinceSeq?: number;
 }
 
+export interface JsonlExportOptions {
+  redact?: boolean | RedactionOptions;
+}
+
 export interface MarkdownExportOptions {
   title?: string;
   includePayload?: boolean;
+  redact?: boolean | RedactionOptions;
 }
 
 export interface ParsedSessionJsonl {
@@ -136,10 +164,23 @@ function escapeMarkdownCell(text: string): string {
   return text.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
 }
 
-export function exportSessionToJsonl(events: readonly SessionEvent[]): string {
+function resolveRedactionOptions(
+  redact?: boolean | RedactionOptions,
+): RedactionOptions | null {
+  if (redact === false) return null;
+  if (redact && typeof redact === "object") return redact;
+  return {};
+}
+
+export function exportSessionToJsonl(
+  events: readonly SessionEvent[],
+  options: JsonlExportOptions = {},
+): string {
   if (events.length === 0) return "";
-  const lines = events.map((event) =>
-    canonicalJsonStringify({
+  const redaction = resolveRedactionOptions(options.redact);
+  const lines = events.map((rawEvent) => {
+    const event = redaction ? redactSessionEvent(rawEvent, redaction) : rawEvent;
+    return canonicalJsonStringify({
       seq: event.seq,
       ts: event.ts,
       sessionId: event.sessionId,
@@ -147,8 +188,8 @@ export function exportSessionToJsonl(events: readonly SessionEvent[]): string {
       actor: event.actor,
       summary: event.summary,
       payload: sanitizePayload(event.payload),
-    }),
-  );
+    });
+  });
   return lines.join("\n") + "\n";
 }
 
@@ -157,31 +198,36 @@ export function exportSessionToMarkdown(
   options: MarkdownExportOptions = {},
 ): string {
   const includePayload = options.includePayload ?? true;
-  const sessionId = events[0]?.sessionId ?? "empty-session";
-  const title = options.title?.trim() || `Session Transcript: ${sessionId}`;
+  const redaction = resolveRedactionOptions(options.redact);
+  const safeEvents = redaction
+    ? events.map((ev) => redactSessionEvent(ev, redaction))
+    : [...events];
+  const sessionId = safeEvents[0]?.sessionId ?? "empty-session";
+  const rawTitle = options.title?.trim() || `Session Transcript: ${sessionId}`;
+  const title = redaction ? redactString(rawTitle, redaction) : rawTitle;
 
   const lines: string[] = [];
   lines.push(`# ${title}`);
   lines.push("");
 
-  if (events.length === 0) {
+  if (safeEvents.length === 0) {
     lines.push("No events recorded.");
     lines.push("");
     return lines.join("\n");
   }
 
-  const firstTs = events[0]!.ts;
-  const lastTs = events[events.length - 1]!.ts;
+  const firstTs = safeEvents[0]!.ts;
+  const lastTs = safeEvents[safeEvents.length - 1]!.ts;
   const kindCounts = new Map<string, number>();
   const actorCounts = new Map<string, number>();
 
-  for (const ev of events) {
+  for (const ev of safeEvents) {
     kindCounts.set(ev.kind, (kindCounts.get(ev.kind) ?? 0) + 1);
     actorCounts.set(ev.actor, (actorCounts.get(ev.actor) ?? 0) + 1);
   }
 
   lines.push(`- Session ID: \`${sessionId}\``);
-  lines.push(`- Events: ${events.length}`);
+  lines.push(`- Events: ${safeEvents.length}`);
   lines.push(`- Time Range: \`${firstTs}\` to \`${lastTs}\``);
 
   const sortedKinds = [...kindCounts.entries()]
@@ -201,14 +247,14 @@ export function exportSessionToMarkdown(
   lines.push("| Seq | Timestamp | Kind | Actor | Summary |");
   lines.push("| --- | --- | --- | --- | --- |");
 
-  for (const ev of events) {
+  for (const ev of safeEvents) {
     lines.push(
       `| ${ev.seq} | \`${escapeMarkdownCell(ev.ts)}\` | \`${escapeMarkdownCell(ev.kind)}\` | \`${escapeMarkdownCell(ev.actor)}\` | ${escapeMarkdownCell(ev.summary)} |`,
     );
   }
 
   if (includePayload) {
-    const detailed = events.filter((ev) => Object.keys(ev.payload).length > 0);
+    const detailed = safeEvents.filter((ev) => Object.keys(ev.payload).length > 0);
     if (detailed.length > 0) {
       lines.push("");
       lines.push("## Event Payloads");
@@ -298,6 +344,8 @@ export class SessionRecorder {
   readonly sessionId: string;
   private readonly clock: () => number;
   private readonly maxEvents: number;
+  private readonly redactionOption: boolean | RedactionOptions;
+  private readonly middlewares: SessionEventMiddleware[];
   private seq = 0;
   private events: SessionEvent[] = [];
 
@@ -316,6 +364,13 @@ export class SessionRecorder {
 
     const limit = options.maxEvents ?? 5000;
     this.maxEvents = Number.isInteger(limit) && limit > 0 ? limit : 5000;
+    this.redactionOption = options.redact ?? true;
+
+    const redaction = resolveRedactionOptions(this.redactionOption);
+    this.middlewares = [
+      ...(redaction ? [createRedactionMiddleware(redaction)] : []),
+      ...(options.middleware ?? []),
+    ];
 
     if (options.metadata && Object.keys(options.metadata).length > 0) {
       this.record("session_start", "system", "Session started", options.metadata);
@@ -331,7 +386,7 @@ export class SessionRecorder {
     const cleanActor = actor.trim() || "system";
     const nowMs = this.clock();
     const safeMs = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : 0;
-    const event: SessionEvent = {
+    const rawEvent: SessionEvent = {
       seq: ++this.seq,
       ts: new Date(safeMs).toISOString(),
       sessionId: this.sessionId,
@@ -339,6 +394,11 @@ export class SessionRecorder {
       actor: cleanActor,
       summary: summary.trim(),
       payload: sanitizePayload(payload),
+    };
+    const processed = applySessionMiddleware(rawEvent, this.middlewares);
+    const event: SessionEvent = {
+      ...processed,
+      payload: sanitizePayload(processed.payload),
     };
     this.events.push(event);
     if (this.events.length > this.maxEvents) {
@@ -362,17 +422,22 @@ export class SessionRecorder {
     return this.events.length;
   }
 
-  toJsonl(): string {
-    return exportSessionToJsonl(this.events);
+  toJsonl(options: JsonlExportOptions = {}): string {
+    return exportSessionToJsonl(this.events, {
+      redact: options.redact ?? this.redactionOption,
+    });
   }
 
   toMarkdown(options: MarkdownExportOptions = {}): string {
-    return exportSessionToMarkdown(this.events, options);
+    return exportSessionToMarkdown(this.events, {
+      ...options,
+      redact: options.redact ?? this.redactionOption,
+    });
   }
 
-  saveJsonl(filePath?: string): string {
+  saveJsonl(filePath?: string, options: JsonlExportOptions = {}): string {
     const target = filePath ?? join(getSessionsDir(), `${this.sessionId}.jsonl`);
-    atomicWriteText(target, this.toJsonl());
+    atomicWriteText(target, this.toJsonl(options));
     return target;
   }
 
