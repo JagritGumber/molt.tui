@@ -66,6 +66,16 @@ POST_TIERS = [
 ]
 
 
+MAX_TASK_HISTORY = 200
+
+
+def _to_et(dt: datetime) -> datetime:
+    """Normalize naive or aware datetimes to US Eastern Time."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=ET)
+    return dt.astimezone(ET)
+
+
 class Scheduler:
     def __init__(self, dry_run: bool = False):
         self.dry_run = dry_run
@@ -73,15 +83,16 @@ class Scheduler:
 
     def is_active(self, t: datetime) -> bool:
         """Is the given time within US ET active hours?"""
-        et_time = t.astimezone(ET)
+        et_time = _to_et(t)
         hour = et_time.hour
         return ACTIVE_START <= hour < ACTIVE_END
 
     def record_task(self, task_type: str, t: datetime):
         """Record that a task ran at time t."""
-        if task_type not in self._task_history:
-            self._task_history[task_type] = []
-        self._task_history[task_type].append(t)
+        history = self._task_history.setdefault(task_type, [])
+        history.append(_to_et(t))
+        if len(history) > MAX_TASK_HISTORY:
+            del history[:-MAX_TASK_HISTORY]
 
     def can_run(self, task_type: str, t: datetime) -> bool:
         """Check if enough time has passed since last task of this type."""
@@ -89,13 +100,13 @@ class Scheduler:
         if not history:
             return True
         last = max(history)
-        gap = (t - last).total_seconds()
+        gap = (_to_et(t) - last).total_seconds()
         min_gap = MIN_GAPS.get(task_type, 600)
         return gap >= min_gap
 
     def get_day_schedule(self, date: datetime) -> list[dict]:
         """Generate a full day's task schedule for the given date."""
-        et_date = date.astimezone(ET)
+        et_date = _to_et(date)
         dow = et_date.weekday()  # 0=Mon, 6=Sun
         tasks = []
 
@@ -174,8 +185,10 @@ class Scheduler:
 
     def get_next_n_times(self, task_type: str, base: datetime, n: int = 10) -> list[datetime]:
         """Get the next N scheduled times for a task type, with jitter."""
+        if n <= 0:
+            return []
         times = []
-        current = base
+        current = _to_et(base)
         base_interval = MIN_GAPS.get(task_type, 600)
 
         for _ in range(n):

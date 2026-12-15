@@ -50,6 +50,8 @@ def _log(msg: str):
 def _append_log(event: dict, log_file: Optional[Path] = None):
     target = log_file or SCHEDULER_LOG
     log = load_json(target, [])
+    if not isinstance(log, list):
+        log = []
     log.append({**event, "logged_at": int(time.time())})
     if len(log) > LOG_MAX_ENTRIES:
         log = log[-LOG_MAX_ENTRIES:]
@@ -157,11 +159,13 @@ class Engine:
         })
 
         # If queue is low and no recent post, generate a draft
-        queue = load_json(self._drafts_file(), [])
-        queued_count = sum(1 for d in queue if d.get("status") == "queued")
+        raw_queue = load_json(self._drafts_file(), [])
+        queue = raw_queue if isinstance(raw_queue, list) else []
+        queued_count = sum(1 for d in queue if isinstance(d, dict) and d.get("status") == "queued")
 
         # Check if we posted recently (don't over-generate)
-        history = load_json(self._post_history(), [])
+        raw_history = load_json(self._post_history(), [])
+        history = [h for h in raw_history if isinstance(h, dict)] if isinstance(raw_history, list) else []
         last_posted = max((h.get("posted_at", 0) for h in history), default=0) if history else 0
         hours_since_post = (int(time.time()) - last_posted) / 3600 if last_posted else 999
 
@@ -235,7 +239,8 @@ class Engine:
     async def task_post(self):
         """Post the next queued draft."""
         # Check when we last posted (survives restarts)
-        history = load_json(self._post_history(), [])
+        raw_history = load_json(self._post_history(), [])
+        history = [h for h in raw_history if isinstance(h, dict)] if isinstance(raw_history, list) else []
         now_ts = int(time.time())
         if history:
             last_posted = max((h.get("posted_at", 0) for h in history), default=0)
@@ -244,12 +249,13 @@ class Engine:
                 _log(f"POST: too soon - last post was {gap_hours:.1f}h ago (min 2.5h)")
                 return
 
-        queue = load_json(self._drafts_file(), [])
+        raw_queue = load_json(self._drafts_file(), [])
+        queue = raw_queue if isinstance(raw_queue, list) else []
         draft = None
         idx = -1
 
         for i, d in enumerate(queue):
-            if d.get("status") == "queued" and d.get("not_before", 0) <= now_ts:
+            if isinstance(d, dict) and d.get("status") == "queued" and d.get("not_before", 0) <= now_ts:
                 draft = d
                 idx = i
                 break

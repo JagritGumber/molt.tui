@@ -1,6 +1,7 @@
 """LLM client — supports Z.ai and OpenAI (via Codex auth)."""
 
 import json
+import re
 import urllib.request
 from pathlib import Path
 from typing import Optional
@@ -27,6 +28,16 @@ def _detect_provider() -> str:
     if get_zai_key():
         return "zai"
     return "zai"
+
+
+def _extract_json_object(text: str) -> Optional[dict]:
+    """Parse JSON object from raw or markdown-fenced LLM output."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    parsed = json.loads(cleaned)
+    return parsed if isinstance(parsed, dict) else None
 
 
 class LLMClient:
@@ -87,6 +98,6 @@ class LLMClient:
             resp = urllib.request.urlopen(req, timeout=timeout)
             data = json.loads(resp.read())
             text = (data["choices"][0]["message"]["content"] or "").strip()
-            return json.loads(text)
+            return _extract_json_object(text)
         except Exception:
             return None

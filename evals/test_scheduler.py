@@ -266,3 +266,30 @@ class TestDayScheduleShape:
         ]
         assert len(morning_posts) >= 1, \
             "Should have at least 1 post in the 9-11 AM peak window"
+
+
+class TestSchedulerEdgeCases:
+    """Naive/aware datetime normalization, bounded history, and non-positive counts."""
+
+    def test_naive_and_aware_datetimes_interoperate_safely(self):
+        Scheduler = _import_scheduler()
+        s = Scheduler()
+        naive_morning = datetime(2026, 3, 31, 10, 0)
+        aware_later = datetime(2026, 3, 31, 13, 0, tzinfo=ET)
+
+        assert s.is_active(naive_morning) is True
+        s.record_task("post", naive_morning)
+        assert s.can_run("post", aware_later) is True
+        assert s.can_run("post", datetime(2026, 3, 31, 10, 30)) is False
+
+    def test_task_history_is_bounded_and_non_positive_next_times_returns_empty(self):
+        from agents.core.scheduler import MAX_TASK_HISTORY
+
+        Scheduler = _import_scheduler()
+        s = Scheduler()
+        base = datetime(2026, 3, 31, 9, 0, tzinfo=ET)
+        for i in range(MAX_TASK_HISTORY + 50):
+            s.record_task("analyze_trends", base + timedelta(minutes=i))
+        assert len(s._task_history["analyze_trends"]) == MAX_TASK_HISTORY
+        assert s.get_next_n_times("post", base, n=0) == []
+        assert s.get_next_n_times("post", base, n=-3) == []

@@ -63,19 +63,27 @@ def load_profile() -> dict:
 
 def add_operator_note(note: str):
     """Operator tells the agent something (direction, correction, preference)."""
+    clean = (note or "").strip()
+    if not clean:
+        return
     profile = load_profile()
-    profile.setdefault("operator_notes", []).append({
-        "note": note,
+    notes = profile.get("operator_notes")
+    if not isinstance(notes, list):
+        notes = []
+    notes.append({
+        "note": clean,
         "added_at": int(time.time()),
     })
     # Keep last 50 notes
-    profile["operator_notes"] = profile["operator_notes"][-50:]
+    profile["operator_notes"] = notes[-50:]
     save_json(PROFILE_FILE, profile)
 
 
 def add_suggestion(category: str, suggestion: str):
     """Agent suggests something the operator should do manually."""
     suggestions = load_json(SUGGESTIONS_FILE, [])
+    if not isinstance(suggestions, list):
+        suggestions = []
     suggestions.append({
         "category": category,
         "suggestion": suggestion,
@@ -89,23 +97,29 @@ def add_suggestion(category: str, suggestion: str):
 def get_pending_suggestions() -> list[dict]:
     """Get suggestions the operator hasn't acted on yet."""
     suggestions = load_json(SUGGESTIONS_FILE, [])
-    return [s for s in suggestions if s.get("status") == "pending"]
+    if not isinstance(suggestions, list):
+        return []
+    return [s for s in suggestions if isinstance(s, dict) and s.get("status") == "pending"]
 
 
 def get_content_rules() -> dict:
     """Get content rules for draft generation."""
     profile = load_profile()
-    return profile.get("content_rules", DEFAULT_PROFILE["content_rules"])
+    rules = profile.get("content_rules")
+    return copy.deepcopy(rules) if isinstance(rules, dict) else copy.deepcopy(DEFAULT_PROFILE["content_rules"])
 
 
 def get_identity() -> dict:
     """Get account identity for prompt building."""
     profile = load_profile()
-    return profile.get("identity", DEFAULT_PROFILE["identity"])
+    identity = profile.get("identity")
+    return copy.deepcopy(identity) if isinstance(identity, dict) else copy.deepcopy(DEFAULT_PROFILE["identity"])
 
 
 def get_operator_notes() -> list[str]:
     """Get recent operator notes for context in prompts."""
     profile = load_profile()
-    notes = profile.get("operator_notes", [])
-    return [n["note"] for n in notes[-10:]]
+    notes = profile.get("operator_notes")
+    if not isinstance(notes, list):
+        return []
+    return [n["note"] for n in notes[-10:] if isinstance(n, dict) and isinstance(n.get("note"), str)]

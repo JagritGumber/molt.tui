@@ -29,14 +29,22 @@ CREATOR_KEYWORDS = {
 }
 
 
+def _safe_tags(sig: dict) -> list[str]:
+    raw = sig.get("tags")
+    if not isinstance(raw, list):
+        return []
+    return [str(t).strip().lower() for t in raw if isinstance(t, str) and t.strip()]
+
+
 def _keywords(sig: dict) -> list[str]:
-    text = f"{sig.get('title', '')} {' '.join(sig.get('tags', []))}".lower()
+    title = sig.get("title") or ""
+    text = f"{title} {' '.join(_safe_tags(sig))}".lower()
     words = re.findall(r"[a-z][a-z0-9_-]+", text)
     return [w for w in words if len(w) > 3 and w not in STOPWORDS]
 
 
 def _cluster_key(sig: dict) -> str:
-    tags = sig.get("tags", [])
+    tags = _safe_tags(sig)
     if tags:
         return tags[0]
     kws = _keywords(sig)
@@ -55,6 +63,8 @@ class TrendAnalyzer:
         # ── Cluster ──
         clusters: dict[str, list[dict]] = {}
         for sig in signals:
+            if not isinstance(sig, dict):
+                continue
             key = _cluster_key(sig)
             clusters.setdefault(key, []).append(sig)
 
@@ -65,22 +75,34 @@ class TrendAnalyzer:
             if len(sigs) < 1:
                 continue
 
-            # Freshness (0-1): how recent are the signals?
-            ages = [(now - s.get("timestamp", now)) / 3600 for s in sigs]
-            avg_age = sum(ages) / len(ages) if ages else 24
-            freshness = max(0, 1.0 - avg_age / 24)
+            # Freshness (0-1): clamp negative/future ages and old items cleanly
+            ages = []
+            for s in sigs:
+                ts = s.get("timestamp")
+                if isinstance(ts, (int, float)):
+                    ages.append(max(0.0, (now - ts) / 3600))
+                else:
+                    ages.append(0.0)
+            avg_age = sum(ages) / len(ages) if ages else 24.0
+            freshness = max(0.0, min(1.0, 1.0 - avg_age / 24.0))
 
             # Source diversity (0-1)
-            sources = {s.get("source_type", s.get("source")) for s in sigs}
+            sources = {s.get("source_type") or s.get("source") or "unknown" for s in sigs}
             diversity = min(1.0, len(sources) / 3)
 
-            # Growth (0-1): aggregated growth hints
-            growth = min(1.0, sum(s.get("growth_hint", 0) for s in sigs) / max(len(sigs), 1))
+            # Growth (0-1): aggregated growth hints clamped to [0, 1]
+            growth_vals = [
+                max(0.0, float(s["growth_hint"]))
+                if isinstance(s.get("growth_hint"), (int, float))
+                else 0.0
+                for s in sigs
+            ]
+            growth = max(0.0, min(1.0, sum(growth_vals) / max(len(sigs), 1)))
 
             # Creator relevance (0-1): do keywords match builder topics?
             all_tags = set()
             for s in sigs:
-                all_tags.update(s.get("tags", []))
+                all_tags.update(_safe_tags(s))
                 all_tags.update(_keywords(s))
             creator_hits = len(all_tags & CREATOR_KEYWORDS)
             creator_relevance = min(1.0, creator_hits / 3)
@@ -89,12 +111,16 @@ class TrendAnalyzer:
             size_bonus = min(0.2, len(sigs) * 0.05)
 
             # Overall score (0-1)
-            score = (
-                0.30 * freshness
-                + 0.25 * diversity
-                + 0.20 * growth
-                + 0.15 * creator_relevance
-                + 0.10 * size_bonus / 0.2  # Normalize to 0-1
+            score = max(
+                0.0,
+                min(
+                    1.0,
+                    0.30 * freshness
+                    + 0.25 * diversity
+                    + 0.20 * growth
+                    + 0.15 * creator_relevance
+                    + 0.10 * size_bonus / 0.2,  # Normalize to 0-1
+                ),
             )
 
             # Creator angle
@@ -103,14 +129,17 @@ class TrendAnalyzer:
             trends.append({
                 "key": key,
                 "score": round(score, 3),
-                "signals": [{"id": s["id"], "title": s["title"]} for s in sigs[:5]],
+                "signals": [
+                    {"id": str(s.get("id") or ""), "title": str(s.get("title") or "")}
+                    for s in sigs[:5]
+                ],
                 "creator_angle": creator_angle,
                 "signal_count": len(sigs),
                 "freshness": round(freshness, 2),
                 "diversity": round(diversity, 2),
                 "growth": round(growth, 2),
                 "creator_relevance": round(creator_relevance, 2),
-                "tags": list(all_tags)[:10],
+                "tags": sorted(all_tags)[:10],
             })
 
         trends.sort(key=lambda t: t["score"], reverse=True)
@@ -126,8 +155,8 @@ class TrendAnalyzer:
 
     def _make_creator_angle(self, key: str, tags: set, sigs: list[dict]) -> str:
         """Generate a short creator angle for this trend."""
-        builder_tags = tags & CREATOR_KEYWORDS
+        builder_tags = sorted(tags & CREATOR_KEYWORDS)
         if builder_tags:
-            return f"Builders working on {key} can leverage {', '.join(list(builder_tags)[:3])}"
-        top_title = sigs[0]["title"] if sigs else key
+            return f"Builders working on {key} can leverage {', '.join(builder_tags[:3])}"
+        top_title = str((sigs[0].get("title") if sigs else None) or key)
         return f"Trend in {key}: {top_title[:80]}"

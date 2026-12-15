@@ -208,3 +208,105 @@ class TestDraftPipelineOffline:
         found = gen.get_queue_entry("d-1")
         assert found["trend_key"] == "sqlite"
         assert gen.get_queue_entry("missing") == {}
+
+    def test_critique_handles_empty_list_and_nan_scores(self):
+        llm = _FakeLLM(json_response={"scores": [{"overall": float("nan")}, {"overall": float("inf")}]})
+        gen = core_drafts.DraftGenerator(llm=llm)
+        assert asyncio.run(gen.critique([])) == []
+
+        drafts = [
+            {"text": "rust compile times dropped 40% in v1.85 with new linker"},
+            {"text": "sqlite wal mode benchmarks on nvme hardware"},
+        ]
+        scored = asyncio.run(gen.critique(drafts))
+        assert len(scored) == 2
+        for entry in scored:
+            assert 0.0 <= entry["overall"] <= 10.0
+
+    def test_queue_recovers_from_non_list_drafts_file(self, monkeypatch, tmp_path: Path):
+        target = tmp_path / "drafts.json"
+        target.write_text('{"corrupt": true}', encoding="utf-8")
+        monkeypatch.setattr(core_drafts, "DRAFTS_FILE", target)
+        gen = core_drafts.DraftGenerator(llm=_FakeLLM())
+        assert gen.get_queue_entry("missing") == {}
+        queued = gen.queue_draft({"text": "recovered queue entry", "draft_id": "d-rec"})
+        assert queued["status"] == "queued"
+        assert gen.get_queue_entry("d-rec")["text"] == "recovered queue entry"
+
+
+class TestCoreEdgeCaseHardening:
+    def test_config_accessors_survive_null_and_non_dict_json(self, isolated_moltui_home: Path):
+        (isolated_moltui_home / "config.json").write_text("null", encoding="utf-8")
+        (isolated_moltui_home / "x-account.json").write_text("[]", encoding="utf-8")
+        assert core_config.get_zai_key() == ""
+        assert core_config.get_zai_model() == "GLM-4.7-FlashX"
+        assert core_config.get_account_handle() == ""
+
+        (isolated_moltui_home / "config.json").write_text(
+            '{"zaiApiKey": 123, "zaiModel": "   "}', encoding="utf-8"
+        )
+        assert core_config.get_zai_key() == ""
+        assert core_config.get_zai_model() == "GLM-4.7-FlashX"
+
+    def test_profile_and_suggestions_survive_corrupt_types(self, isolated_moltui_home: Path):
+        (isolated_moltui_home / "x-profile.json").write_text(
+            '{"handle": "test", "operator_notes": "broken", "identity": null}',
+            encoding="utf-8",
+        )
+        (isolated_moltui_home / "x-suggestions.json").write_text('{"wrong": 1}', encoding="utf-8")
+
+        assert core_profile.get_operator_notes() == []
+        core_profile.add_operator_note("   ")
+        assert core_profile.get_operator_notes() == []
+
+        core_profile.add_operator_note("keep posts sharp")
+        assert core_profile.get_operator_notes() == ["keep posts sharp"]
+
+        # Mutating returned defaults must not corrupt module constants
+        ident = core_profile.get_identity()
+        ident["topics"].append("mutated")
+        assert "mutated" not in core_profile.DEFAULT_PROFILE["identity"]["topics"]
+
+        assert core_profile.get_pending_suggestions() == []
+        core_profile.add_suggestion("bio", "mention rust and cli")
+        pending = core_profile.get_pending_suggestions()
+        assert len(pending) == 1
+        assert pending[0]["category"] == "bio"
+
+    def test_trends_handles_null_tags_future_timestamps_and_missing_fields(
+        self, monkeypatch, tmp_path: Path
+    ):
+        monkeypatch.setattr(core_trends, "TRENDS_FILE", tmp_path / "trends.json")
+        now = time.time()
+        malformed_signals = [
+            "not-a-dict",
+            {
+                "id": None,
+                "title": None,
+                "tags": None,
+                "timestamp": now + 7200,  # future clock skew
+                "growth_hint": 99.0,
+            },
+            {
+                "id": "s-ok",
+                "title": "Rust CLI agent benchmark",
+                "tags": ["rust", None, "  "],
+                "timestamp": None,
+                "growth_hint": -5.0,
+            },
+        ]
+        analyzer = core_trends.TrendAnalyzer()
+        trends = analyzer.analyze(malformed_signals)
+        assert len(trends) == 2
+        for t in trends:
+            assert 0.0 <= t["score"] <= 1.0
+            assert 0.0 <= t["freshness"] <= 1.0
+            assert 0.0 <= t["growth"] <= 1.0
+            assert t["creator_angle"]
+
+    def test_llm_extract_json_object_strips_markdown_fences(self):
+        from agents.core.llm import _extract_json_object
+
+        fenced = '```json\n{"scores": [{"overall": 8.5}]}\n```'
+        assert _extract_json_object(fenced) == {"scores": [{"overall": 8.5}]}
+        assert _extract_json_object("[1, 2, 3]") is None

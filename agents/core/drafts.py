@@ -1,5 +1,6 @@
 """Draft Generator — LLM-powered draft creation, critique, and queueing."""
 
+import math
 import random
 import time
 import uuid
@@ -119,6 +120,8 @@ class DraftGenerator:
 
     async def critique(self, drafts: list[dict]) -> list[dict]:
         """Score a batch of drafts via LLM. Falls back to heuristic scorer."""
+        if not drafts:
+            return []
         tweets_text = "\n".join(
             f"{i+1}. {d['text']}" for i, d in enumerate(drafts)
         )
@@ -133,7 +136,9 @@ class DraftGenerator:
                 parsed_score = None
                 if s is not None:
                     try:
-                        parsed_score = float(s.get("overall"))
+                        candidate = float(s.get("overall"))
+                        if math.isfinite(candidate):
+                            parsed_score = candidate
                     except (TypeError, ValueError):
                         parsed_score = None
                 if parsed_score is not None:
@@ -157,9 +162,11 @@ class DraftGenerator:
         """Add a draft to the queue file."""
         target_file = self._drafts_file or DRAFTS_FILE
         queue = load_json(target_file, [])
+        if not isinstance(queue, list):
+            queue = []
 
         if raw:
-            entry = draft
+            entry = dict(draft)
         else:
             entry = {
                 "text": draft.get("text", ""),
@@ -182,7 +189,9 @@ class DraftGenerator:
     def get_queue_entry(self, draft_id: str) -> dict:
         """Look up a queue entry by draft_id."""
         queue = load_json(self._drafts_file or DRAFTS_FILE, [])
+        if not isinstance(queue, list):
+            return {}
         for entry in queue:
-            if entry.get("draft_id") == draft_id:
+            if isinstance(entry, dict) and entry.get("draft_id") == draft_id:
                 return entry
         return {}

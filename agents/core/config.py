@@ -52,14 +52,23 @@ def save_json(path: Path, data):
 
 def get_zai_key() -> str:
     cfg = load_json(CONFIG_FILE)
-    return cfg.get("zaiApiKey", "")
+    if not isinstance(cfg, dict):
+        return ""
+    val = cfg.get("zaiApiKey", "")
+    return val if isinstance(val, str) else ""
 
 
 def get_zai_model() -> str:
     cfg = load_json(CONFIG_FILE)
-    return cfg.get("zaiModel", "GLM-4.7-FlashX")
+    if not isinstance(cfg, dict):
+        return "GLM-4.7-FlashX"
+    val = cfg.get("zaiModel")
+    return val if isinstance(val, str) and val.strip() else "GLM-4.7-FlashX"
 
 
 def get_account_handle() -> str:
     acc = load_json(ACCOUNT_FILE)
-    return acc.get("handle", "")
+    if not isinstance(acc, dict):
+        return ""
+    val = acc.get("handle", "")
+    return val if isinstance(val, str) else ""
