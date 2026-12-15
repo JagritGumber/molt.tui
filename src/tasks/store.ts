@@ -3,6 +3,39 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "fs";
 import { join } from "path";
 import { atomicWriteJson, getConfigDir } from "../utils/config.ts";
+import {
+  canStartTask,
+  evaluateTaskReadiness,
+  getReadyTasks,
+  scheduleTaskQueue,
+  validateTaskDependencies,
+  type CanStartResult,
+  type DependencyValidationResult,
+  type DueUrgency,
+  type MissingDependency,
+  type ReadinessState,
+  type ScheduleOptions,
+  type ScheduledQueue,
+  type ScheduledTask,
+  type TaskReadiness,
+} from "./scheduler.ts";
+
+export {
+  canStartTask,
+  evaluateTaskReadiness,
+  getReadyTasks,
+  scheduleTaskQueue,
+  validateTaskDependencies,
+  type CanStartResult,
+  type DependencyValidationResult,
+  type DueUrgency,
+  type MissingDependency,
+  type ReadinessState,
+  type ScheduleOptions,
+  type ScheduledQueue,
+  type ScheduledTask,
+  type TaskReadiness,
+};
 
 export type Priority = "low" | "med" | "high";
 export type TaskStatus = "todo" | "in-progress" | "done";
@@ -15,6 +48,7 @@ export interface Task {
   status: TaskStatus;
   dueDate: string; // ISO date string or empty
   tags: string[];
+  dependsOn?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -72,6 +106,15 @@ function normalizeTask(raw: unknown): Task | null {
   const tags = Array.isArray(obj.tags)
     ? obj.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
     : [];
+  const dependsOn = Array.isArray(obj.dependsOn)
+    ? [
+        ...new Set(
+          obj.dependsOn
+            .filter((d): d is string => typeof d === "string" && isValidTaskId(d.trim()))
+            .map((d) => d.trim()),
+        ),
+      ]
+    : undefined;
   const createdAt = typeof obj.createdAt === "string" ? obj.createdAt : "";
   const updatedAt = typeof obj.updatedAt === "string" ? obj.updatedAt : createdAt;
   return {
@@ -82,6 +125,7 @@ function normalizeTask(raw: unknown): Task | null {
     status,
     dueDate: typeof obj.dueDate === "string" ? obj.dueDate : "",
     tags,
+    ...(dependsOn && dependsOn.length > 0 ? { dependsOn } : {}),
     createdAt,
     updatedAt,
   };
@@ -138,6 +182,59 @@ export function updateTask(id: string, data: Partial<Task>): Task | null {
   };
   atomicWriteJson(taskPath(id), updated);
   return updated;
+}
+
+export function setTaskDependencies(
+  id: string,
+  dependsOn: readonly string[],
+): { ok: true; task: Task } | { ok: false; error: string; validation?: DependencyValidationResult } {
+  if (!isValidTaskId(id)) {
+    return { ok: false, error: `Invalid task id: ${id}` };
+  }
+  const tasks = listTasks();
+  const target = tasks.find((t) => t.id === id);
+  if (!target) {
+    return { ok: false, error: `Task not found: ${id}` };
+  }
+  const cleanDeps: string[] = [];
+  const seen = new Set<string>();
+  for (const dep of dependsOn) {
+    const trimmed = dep.trim();
+    if (!trimmed) continue;
+    if (!isValidTaskId(trimmed)) {
+      return { ok: false, error: `Invalid dependency task id: ${trimmed}` };
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      cleanDeps.push(trimmed);
+    }
+  }
+
+  const candidateTasks = tasks.map((t) =>
+    t.id === id ? { ...t, dependsOn: cleanDeps } : t,
+  );
+  const validation = validateTaskDependencies(candidateTasks);
+  if (!validation.valid) {
+    const reasons: string[] = [];
+    if (validation.selfDependencies.length > 0) {
+      reasons.push(`self-dependency on ${validation.selfDependencies.join(", ")}`);
+    }
+    if (validation.missingDependencies.length > 0) {
+      reasons.push(
+        `missing dependencies: ${validation.missingDependencies.map((m) => `${m.taskId}->${m.missingId}`).join(", ")}`,
+      );
+    }
+    if (validation.cycles.length > 0) {
+      reasons.push(`dependency cycle: ${validation.cycles.map((c) => c.join(" -> ")).join("; ")}`);
+    }
+    return { ok: false, error: reasons.join("; "), validation };
+  }
+
+  const updated = updateTask(id, { dependsOn: cleanDeps });
+  if (!updated) {
+    return { ok: false, error: `Failed to update task: ${id}` };
+  }
+  return { ok: true, task: updated };
 }
 
 export function deleteTask(id: string): boolean {
