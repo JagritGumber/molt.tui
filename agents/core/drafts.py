@@ -1,14 +1,15 @@
 """Draft Generator — LLM-powered draft creation, critique, and queueing."""
 
-import json
 import random
 import time
 import uuid
+from pathlib import Path
+from typing import Optional
 
-from agents.core.config import DRAFTS_FILE, load_json, save_json, get_account_handle
+from agents.core.config import DRAFTS_FILE, get_account_handle, load_json, save_json
 from agents.core.llm import LLMClient
+from agents.core.profile import get_identity, get_operator_notes
 from agents.core.quality import PostScorer
-from agents.core.profile import get_identity, get_operator_notes, get_content_rules
 
 ACCOUNT = get_account_handle() or "mobtwts"
 
@@ -53,9 +54,10 @@ Return JSON: {{"scores": [{{"text": "...", "overall": N, "reason": "..."}}]}}"""
 
 
 class DraftGenerator:
-    def __init__(self, llm: LLMClient = None):
+    def __init__(self, llm: LLMClient = None, drafts_file: Optional[Path] = None):
         self.llm = llm or LLMClient()
         self.scorer = PostScorer()
+        self._drafts_file = drafts_file
 
     async def generate(self, trend: dict) -> dict:
         """Generate one draft from a trend."""
@@ -153,7 +155,8 @@ class DraftGenerator:
 
     def queue_draft(self, draft: dict, trend: dict = None, raw: bool = False) -> dict:
         """Add a draft to the queue file."""
-        queue = load_json(DRAFTS_FILE, [])
+        target_file = self._drafts_file or DRAFTS_FILE
+        queue = load_json(target_file, [])
 
         if raw:
             entry = draft
@@ -173,12 +176,12 @@ class DraftGenerator:
             entry["status"] = "queued"
 
         queue.append(entry)
-        save_json(DRAFTS_FILE, queue)
+        save_json(target_file, queue)
         return entry
 
     def get_queue_entry(self, draft_id: str) -> dict:
         """Look up a queue entry by draft_id."""
-        queue = load_json(DRAFTS_FILE, [])
+        queue = load_json(self._drafts_file or DRAFTS_FILE, [])
         for entry in queue:
             if entry.get("draft_id") == draft_id:
                 return entry

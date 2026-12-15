@@ -2,6 +2,8 @@
 
 import re
 import time
+from pathlib import Path
+from typing import Optional
 
 from agents.core.config import TRENDS_FILE, save_json
 
@@ -45,6 +47,9 @@ def _cluster_key(sig: dict) -> str:
 
 
 class TrendAnalyzer:
+    def __init__(self, trends_file: Optional[Path] = None):
+        self._trends_file = trends_file
+
     def analyze(self, signals: list[dict]) -> list[dict]:
         """Cluster signals by topic and score each cluster."""
         # ── Cluster ──
@@ -111,7 +116,7 @@ class TrendAnalyzer:
         trends.sort(key=lambda t: t["score"], reverse=True)
         result = trends[:25]
 
-        save_json(TRENDS_FILE, {
+        save_json(self._trends_file or TRENDS_FILE, {
             "generated_at": int(time.time()),
             "count": len(result),
             "trends": result,

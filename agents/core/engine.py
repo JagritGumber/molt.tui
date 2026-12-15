@@ -1,5 +1,5 @@
 """
-Engine — the main 24/7 loop that ties scheduler + tasks + browser together.
+Engine - the main 24/7 loop that ties scheduler + tasks + browser together.
 
 This is the single process that runs indefinitely:
   1. Scheduler decides what's due (trends, post, engage)
@@ -15,24 +15,26 @@ Usage:
 
 import argparse
 import asyncio
-import json
 import random
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from typing import Callable, Optional
 
 from agents.core.config import (
-    HOME, DRAFTS_FILE, SCHEDULER_LOG, POST_HISTORY,
-    load_json, save_json, get_account_handle,
+    DRAFTS_FILE,
+    HOME,
+    POST_HISTORY,
+    SCHEDULER_LOG,
+    get_account_handle,
+    load_json,
+    save_json,
 )
-from agents.core.scheduler import Scheduler, ET
-from agents.core.signals import SignalFeeder
-from agents.core.trends import TrendAnalyzer
 from agents.core.drafts import DraftGenerator
 from agents.core.quality import PostScorer
-from agents.core.llm import LLMClient
+from agents.core.scheduler import ET, Scheduler
+from agents.core.signals import SignalFeeder
+from agents.core.trends import TrendAnalyzer
 
 # ── Constants ──
 STRONG_THRESHOLD = 5.0   # Minimum heuristic quality to queue (flags still block)
@@ -45,26 +47,74 @@ def _log(msg: str):
     print(f"[{now}] {msg}", flush=True)
 
 
-def _append_log(event: dict):
-    log = load_json(SCHEDULER_LOG, [])
+def _append_log(event: dict, log_file: Optional[Path] = None):
+    target = log_file or SCHEDULER_LOG
+    log = load_json(target, [])
     log.append({**event, "logged_at": int(time.time())})
     if len(log) > LOG_MAX_ENTRIES:
         log = log[-LOG_MAX_ENTRIES:]
-    save_json(SCHEDULER_LOG, log)
+    save_json(target, log)
 
 
 class Engine:
-    def __init__(self, dry_run: bool = False, cdp_port: int = 9222, cdp_host: str = "localhost"):
+    def __init__(
+        self,
+        dry_run: bool = False,
+        cdp_port: int = 9222,
+        cdp_host: str = "localhost",
+        *,
+        scheduler=None,
+        feeder=None,
+        analyzer=None,
+        drafter=None,
+        scorer=None,
+        media_picker: Optional[Callable[[dict], str]] = None,
+        state_dir: Optional[Path] = None,
+    ):
         self.dry_run = dry_run
         self.cdp_port = cdp_port
         self.cdp_host = cdp_host
-        self.scheduler = Scheduler(dry_run=dry_run)
-        self.feeder = SignalFeeder()
-        self.analyzer = TrendAnalyzer()
-        self.drafter = DraftGenerator()
-        self.scorer = PostScorer()
+        self._state_dir = Path(state_dir) if state_dir is not None else None
+        self.scheduler = scheduler or Scheduler(dry_run=dry_run)
+        self.feeder = feeder or SignalFeeder(
+            signals_file=self._state_dir / "x-signals.json" if self._state_dir else None,
+        )
+        self.analyzer = analyzer or TrendAnalyzer(
+            trends_file=self._state_dir / "x-trends.json" if self._state_dir else None,
+        )
+        self.drafter = drafter or DraftGenerator(
+            drafts_file=self._state_dir / "tweet-drafts.json" if self._state_dir else None,
+        )
+        self.scorer = scorer or PostScorer()
+        self._media_picker = media_picker
         self._browser = None
         self._twitter = None
+
+    def _drafts_file(self) -> Path:
+        return self._state_dir / "tweet-drafts.json" if self._state_dir else DRAFTS_FILE
+
+    def _scheduler_log(self) -> Path:
+        return self._state_dir / "x-scheduler-log.json" if self._state_dir else SCHEDULER_LOG
+
+    def _post_history(self) -> Path:
+        return self._state_dir / "x-post-history.json" if self._state_dir else POST_HISTORY
+
+    def _reels_dir(self) -> Path:
+        return (self._state_dir / "reels") if self._state_dir else (HOME / "reels")
+
+    def _append_log(self, event: dict):
+        _append_log(event, log_file=self._scheduler_log())
+
+    def _pick_media(self, draft: dict) -> str:
+        if self._media_picker is not None:
+            return self._media_picker(draft)
+        try:
+            from agents.core.media import pick_media_for_draft
+            return pick_media_for_draft(draft)
+        except ImportError:
+            if self.dry_run:
+                return ""
+            raise
 
     async def _get_browser(self):
         """Lazy-connect to browser. Returns None in dry-run."""
@@ -98,7 +148,7 @@ class Engine:
         trends = self.analyzer.analyze(signals)
         _log(f"TRENDS: {len(trends)} trends, top={trends[0]['key'] if trends else 'none'} ({trends[0]['score']:.2f})" if trends else "TRENDS: no trends")
 
-        _append_log({
+        self._append_log({
             "type": "analyze_trends",
             "signal_count": len(signals),
             "trend_count": len(trends),
@@ -107,11 +157,11 @@ class Engine:
         })
 
         # If queue is low and no recent post, generate a draft
-        queue = load_json(DRAFTS_FILE, [])
+        queue = load_json(self._drafts_file(), [])
         queued_count = sum(1 for d in queue if d.get("status") == "queued")
 
         # Check if we posted recently (don't over-generate)
-        history = load_json(POST_HISTORY, [])
+        history = load_json(self._post_history(), [])
         last_posted = max((h.get("posted_at", 0) for h in history), default=0) if history else 0
         hours_since_post = (int(time.time()) - last_posted) / 3600 if last_posted else 999
 
@@ -151,14 +201,14 @@ class Engine:
 
         if passes_heuristic and passes_llm:
             # Generate image for the post
-            from agents.core.media import pick_media_for_draft
-            image_path = pick_media_for_draft(best)
+            image_path = self._pick_media(best)
             best["media_path"] = image_path
-            _log(f"DRAFT: image generated ({image_path.split('/')[-1]})")
+            if image_path:
+                _log(f"DRAFT: image generated ({image_path.split('/')[-1]})")
 
-            entry = self.drafter.queue_draft(best, trend=trend)
+            self.drafter.queue_draft(best, trend=trend)
             _log(f"DRAFT: queued '{best['text'][:60]}...'")
-            _append_log({
+            self._append_log({
                 "type": "draft_queued",
                 "trend_key": trend["key"],
                 "text_preview": best["text"][:80],
@@ -174,7 +224,7 @@ class Engine:
             if not passes_llm:
                 reasons.append(f"llm={llm_score:.1f}<6.0")
             _log(f"DRAFT: rejected ({', '.join(reasons)})")
-            _append_log({
+            self._append_log({
                 "type": "draft_rejected",
                 "trend_key": trend["key"],
                 "quality_score": quality["overall"],
@@ -185,7 +235,7 @@ class Engine:
     async def task_post(self):
         """Post the next queued draft."""
         # Check when we last posted (survives restarts)
-        history = load_json(POST_HISTORY, [])
+        history = load_json(self._post_history(), [])
         now_ts = int(time.time())
         if history:
             last_posted = max((h.get("posted_at", 0) for h in history), default=0)
@@ -194,7 +244,7 @@ class Engine:
                 _log(f"POST: too soon - last post was {gap_hours:.1f}h ago (min 2.5h)")
                 return
 
-        queue = load_json(DRAFTS_FILE, [])
+        queue = load_json(self._drafts_file(), [])
         draft = None
         idx = -1
 
@@ -211,8 +261,8 @@ class Engine:
         if self.dry_run:
             _log(f"POST [DRY]: would post '{draft['text'][:60]}...'")
             queue[idx]["status"] = "dry-run"
-            save_json(DRAFTS_FILE, queue)
-            _append_log({"type": "post_dry", "text_preview": draft["text"][:80]})
+            save_json(self._drafts_file(), queue)
+            self._append_log({"type": "post_dry", "text_preview": draft["text"][:80]})
             return
 
         _log(f"POST: attempting '{draft['text'][:60]}...'")
@@ -231,9 +281,9 @@ class Engine:
                 post_time = int(time.time())
                 queue[idx]["status"] = "done"
                 queue[idx]["posted_at"] = post_time
-                save_json(DRAFTS_FILE, queue)
+                save_json(self._drafts_file(), queue)
                 # Save to persistent history (survives restarts)
-                history = load_json(POST_HISTORY, [])
+                history = load_json(self._post_history(), [])
                 history.append({
                     "text": draft["text"],
                     "posted_at": post_time,
@@ -242,28 +292,28 @@ class Engine:
                 })
                 if len(history) > 200:
                     history = history[-200:]
-                save_json(POST_HISTORY, history)
+                save_json(self._post_history(), history)
                 _log("POST: success!")
-                _append_log({
+                self._append_log({
                     "type": "post_success",
                     "text_preview": draft["text"][:80],
                     "draft_id": draft.get("draft_id", ""),
                 })
             else:
                 queue[idx]["status"] = "failed"
-                save_json(DRAFTS_FILE, queue)
+                save_json(self._drafts_file(), queue)
                 _log("POST: failed to post (compose or click didn't work)")
-                _append_log({"type": "post_failed", "draft_id": draft.get("draft_id", "")})
+                self._append_log({"type": "post_failed", "draft_id": draft.get("draft_id", "")})
         except Exception as e:
             _log(f"POST: error - {e}")
-            _append_log({"type": "post_error", "error": str(e)})
+            self._append_log({"type": "post_error", "error": str(e)})
 
     async def task_engage(self):
         """Run a feed engagement session."""
         if self.dry_run:
             duration = random.randint(2, 5)
             _log(f"ENGAGE [DRY]: would scroll for {duration} min")
-            _append_log({"type": "engage_dry", "duration_min": duration})
+            self._append_log({"type": "engage_dry", "duration_min": duration})
             return
 
         tw = await self._get_twitter()
@@ -299,14 +349,14 @@ class Engine:
                 await asyncio.sleep(random.uniform(5, 15))
 
             _log(f"ENGAGE: session done, {actions} actions in {duration_min} min")
-            _append_log({
+            self._append_log({
                 "type": "engage_done",
                 "actions": actions,
                 "duration_min": duration_min,
             })
         except Exception as e:
             _log(f"ENGAGE: error - {e}")
-            _append_log({"type": "engage_error", "error": str(e)})
+            self._append_log({"type": "engage_error", "error": str(e)})
 
     # ── Reels pipeline ──
 
@@ -318,7 +368,7 @@ class Engine:
             mgr = await self._get_browser()
             if mgr:
                 urls = await discover_reels_via_cdp(cdp_host=mgr.cdp_host, cdp_port=mgr.cdp_port)
-                _append_log({"type": "reels_discovered", "count": len(urls)})
+                self._append_log({"type": "reels_discovered", "count": len(urls)})
             else:
                 _log("REELS: no browser connection")
         except Exception as e:
@@ -337,15 +387,19 @@ class Engine:
             if path:
                 _log(f"REELS: downloaded {path.name} ({path.stat().st_size // 1024} KB)")
             else:
-                _log(f"REELS: download failed")
+                _log("REELS: download failed")
 
     async def task_process_and_post_reel(self):
         """Process a reel (add caption + watermark) and post to X."""
-        from agents.core.reels import process_reel, get_unposted_reels, mark_posted, MOTIVATIONAL_CAPTIONS
-        import glob
+        from agents.core.reels import (
+            MOTIVATIONAL_CAPTIONS,
+            get_unposted_reels,
+            mark_posted,
+            process_reel,
+        )
 
         # Check post history - don't post too frequently
-        history = load_json(POST_HISTORY, [])
+        history = load_json(self._post_history(), [])
         now_ts = int(time.time())
         if history:
             last_posted = max((h.get("posted_at", 0) for h in history), default=0)
@@ -355,9 +409,7 @@ class Engine:
                 return
 
         # Check for unprocessed raw reels
-        from pathlib import Path
-        raw_dir = Path.home() / ".moltui" / "reels"
-        processed_dir = Path.home() / ".moltui" / "reels-processed"
+        raw_dir = self._reels_dir()
         unposted = get_unposted_reels()
 
         if not unposted:
@@ -398,7 +450,7 @@ class Engine:
             if posted:
                 mark_posted(unposted[0])
                 post_time = int(time.time())
-                history = load_json(POST_HISTORY, [])
+                history = load_json(self._post_history(), [])
                 history.append({
                     "text": caption,
                     "media_path": video_path,
@@ -407,9 +459,9 @@ class Engine:
                 })
                 if len(history) > 200:
                     history = history[-200:]
-                save_json(POST_HISTORY, history)
+                save_json(self._post_history(), history)
                 _log("REELS: posted!")
-                _append_log({"type": "reel_posted", "caption": caption[:80]})
+                self._append_log({"type": "reel_posted", "caption": caption[:80]})
             else:
                 _log("REELS: post failed")
         except Exception as e:
@@ -420,7 +472,7 @@ class Engine:
     async def run(self):
         """Main 24/7 loop."""
         _log(f"Engine starting (dry_run={self.dry_run}, handle={get_account_handle() or '?'})")
-        _log(f"Active hours: 7 AM - 11 PM ET")
+        _log("Active hours: 7 AM - 11 PM ET")
 
         # Connect browser on startup (unless dry-run)
         if not self.dry_run:
@@ -458,7 +510,7 @@ class Engine:
                         await handler()
                     except Exception as e:
                         _log(f"ERROR in {task_type}: {e}")
-                        _append_log({
+                        self._append_log({
                             "type": "task_error",
                             "task_type": task_type,
                             "error": str(e),

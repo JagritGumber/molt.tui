@@ -6,9 +6,10 @@ import json
 import re
 import time
 import urllib.request
+from pathlib import Path
 from typing import Optional
 
-from agents.core.config import HOME, SIGNALS_FILE, save_json
+from agents.core.config import SIGNALS_FILE, save_json
 
 # ── RSS sources ──
 RSS_FEEDS = {
@@ -115,6 +116,9 @@ def _parse_rss_items(xml: str, source: str) -> list[dict]:
 
 
 class SignalFeeder:
+    def __init__(self, signals_file: Optional[Path] = None):
+        self._signals_file = signals_file
+
     async def fetch_all(self) -> list[dict]:
         """Fetch and normalize signals from all sources."""
         signals = []
@@ -164,7 +168,7 @@ class SignalFeeder:
                 deduped.append(s)
 
         # Save to disk
-        save_json(SIGNALS_FILE, {
+        save_json(self._signals_file or SIGNALS_FILE, {
             "generated_at": int(time.time()),
             "count": len(deduped),
             "signals": deduped[:200],

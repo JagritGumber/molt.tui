@@ -6,6 +6,7 @@ The agent can't change bio/pfp/banner via CDP (Twitter blocks it).
 Instead it logs suggestions and takes direction from the operator.
 """
 
+import copy
 import time
 
 from agents.core.config import HOME, load_json, save_json
@@ -48,10 +49,15 @@ DEFAULT_PROFILE = {
 
 def load_profile() -> dict:
     """Load profile, creating default if missing."""
-    profile = load_json(PROFILE_FILE, None)
-    if profile is None:
-        save_json(PROFILE_FILE, DEFAULT_PROFILE)
-        return DEFAULT_PROFILE
+    if not PROFILE_FILE.exists():
+        default_copy = copy.deepcopy(DEFAULT_PROFILE)
+        save_json(PROFILE_FILE, default_copy)
+        return default_copy
+    profile = load_json(PROFILE_FILE, {})
+    if not isinstance(profile, dict) or not profile:
+        default_copy = copy.deepcopy(DEFAULT_PROFILE)
+        save_json(PROFILE_FILE, default_copy)
+        return default_copy
     return profile
 
 
