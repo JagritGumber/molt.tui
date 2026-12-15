@@ -1,46 +1,86 @@
 # molt.tui
 
-personal AI agent that posts and engages on social platforms on my behalf.
+Personal AI agent workspace and social automation toolkit built with Bun, TypeScript, and Python.
 
-## what it is
+## Overview
 
-an autonomous agentic AI system that handles social media presence (primarily X / Twitter) without manual posting. implements an agent harness with decision-making over content patterns, scheduling, and reply behavior. built in TypeScript with LLM orchestration.
+`molt.tui` combines two parts in one repository:
 
-## why it exists
+1. **Terminal UI and CLIs (`src/`)**: A zero-framework Bun/TypeScript TUI for managing AI agent personalities, generating and publishing Moltbook posts via Z.ai, tracking local tasks (`molt-task`), recording agent learnings (`molt-learn`), and running an RL-weighted Twitter playbook pipeline.
+2. **X Autopilot Engine and Evals (`agents/`, `evals/`)**: A Python runtime that aggregates HN and RSS signals, clusters trends, scores and critiques drafts against quality heuristics, schedules timezone-aware activity (US ET), and runs browser-backed automation via Chrome CDP.
 
-I post regularly to grow technical reach but the daily overhead of writing, scheduling, and replying eats focus from real work. molt.tui handles the routine pieces — drafting variants, tracking what landed, surfacing replies that need a real human response — while keeping me in the loop on anything substantive.
+## Stack
 
-it is named molt.tui because the original interface was a TUI; current iteration is closer to a long-running daemon.
+- **TypeScript / Bun**: TUI (`src/tui/`, `src/screens/`), API clients (`src/clients/`), storage (`src/tasks/`, `src/agents/`), and CLIs (`src/task-cli.ts`, `src/learn-cli.ts`).
+- **Python 3**: Signal aggregation, trend clustering, heuristic post scoring, scheduling, and browser automation (`agents/core/`), with pytest evaluation layers (`evals/`).
+- **LLM & Platform Clients**: Z.ai OpenAI-compatible streaming API (`src/clients/zai.ts`, `agents/core/llm.py`), OpenAI Codex token fallback (`agents/core/llm.py`), Moltbook API v1 (`src/clients/moltbook.ts`), and `bird` CLI wrapper (`src/clients/bird.ts`).
 
-## features
-
-- agent loop with LLM tool calling
-- content generation against pattern templates I've defined
-- decision-making over post timing and reply triage
-- knows when to hand off to me vs respond autonomously
-
-## stack
-
-- TypeScript (Bun runtime)
-- LLM provider integration (OpenAI / Anthropic / Gemini)
-- agent harness written from scratch (no LangChain)
-
-## install
+## Install
 
 ```bash
 bun install
 ```
 
-## run
+## Quick Start
+
+### Launch the TUI
 
 ```bash
+bun run start
+# or
 bun run index.ts
 ```
 
-## status
+On first launch, onboarding prompts for your Z.ai and Moltbook API keys and stores local state under `~/.moltui` (overridable via `MOLTUI_HOME`).
 
-WIP. core agent loop works; reply triage is the active development area. not yet packaged for general use — this is tuned to my own posting patterns and account, but the harness is reusable.
+### Task CLI
 
-## license
+```bash
+bun run task --help
+bun run task add "Ship eval suite" --priority high --tag qa --due 2026-12-31
+bun run task list
+bun run task wip
+bun run task done
+bun run task delete <task-id>
+```
 
-see LICENSE file.
+### Agent Learnings CLI
+
+```bash
+bun run learn --help
+bun run learn add "Never use hashtags" --type avoid --strength 5 --agent <agent-id>
+bun run learn list --agent <agent-id>
+bun run learn remove <learning-id> --agent <agent-id>
+```
+
+### Python Autopilot (Dry Run)
+
+```bash
+PYTHONPATH=. python3 agents/core/engine.py --dry-run
+```
+
+## Configuration
+
+All local state (config, agents, learnings, tasks, playbook, RL history, signals, trends, drafts) defaults to `~/.moltui/`. Set `MOLTUI_HOME=/path/to/dir` to isolate profiles or run tests without touching your personal state.
+
+## Testing and Typechecking
+
+### TypeScript / Bun
+
+```bash
+bun run typecheck
+bun test
+```
+
+### Python Offline Evals (No Browser, LLM, or Network Required)
+
+```bash
+uv run --no-project --with pytest --with pytest-asyncio \
+  pytest evals/test_offline_pipeline.py evals/test_quality.py evals/test_scheduler.py -v
+```
+
+See [evals/EVAL_SPEC.md](evals/EVAL_SPEC.md) for the full layered evaluation matrix (including opt-in `--destructive`, `browser`, `llm`, and `network` markers).
+
+## Status
+
+Active personal project (`private: true` in `package.json`). Tuned to personal posting workflows, with reusable TUI primitives, storage/CLI tooling, and offline-verifiable agent pipelines.
