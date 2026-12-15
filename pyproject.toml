@@ -1,0 +1,52 @@
+[project]
+name = "moltui"
+version = "0.1.0"
+description = "Personal AI agent workspace, TUI, and X autopilot engine"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+browser = [
+  "zendriver>=0.15.0",
+  "playwright>=1.49.0",
+]
+media = [
+  "pillow>=10.0.0",
+  "moviepy>=2.0.0",
+]
+all = [
+  "moltui[browser,media]",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.24.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["evals"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "destructive: posts/deletes real tweets (deselect with -m 'not destructive')",
+  "browser: needs CDP browser connection",
+  "llm: needs Z.ai LLM access",
+  "network: needs internet (HN/RSS)",
+  "slow: takes > 5 minutes",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["node_modules", ".venv", "data", "web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
