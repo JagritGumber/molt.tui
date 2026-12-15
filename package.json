@@ -13,6 +13,7 @@
     "doctor": "bun run src/doctor-cli.ts",
     "inspect": "bun run src/inspect-cli.ts",
     "stats": "bun run src/stats-cli.ts",
+    "bundle": "bun run src/bundle-cli.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit",
     "lint": "bun run scripts/ts-check.ts"
@@ -23,7 +24,8 @@
     "molt-learn": "src/learn-cli.ts",
     "molt-doctor": "src/doctor-cli.ts",
     "molt-inspect": "src/inspect-cli.ts",
-    "molt-stats": "src/stats-cli.ts"
+    "molt-stats": "src/stats-cli.ts",
+    "molt-bundle": "src/bundle-cli.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
