@@ -6,19 +6,37 @@ Personal AI agent workspace and social automation toolkit built with Bun, TypeSc
 
 `molt.tui` combines two parts in one repository:
 
-1. **Terminal UI and CLIs (`src/`)**: A zero-framework Bun/TypeScript TUI for managing AI agent personalities, generating and publishing Moltbook posts via Z.ai, tracking local tasks (`molt-task`), recording agent learnings (`molt-learn`), and running an RL-weighted Twitter playbook pipeline.
-2. **X Autopilot Engine and Evals (`agents/`, `evals/`)**: A Python runtime that aggregates HN and RSS signals, clusters trends, scores and critiques drafts against quality heuristics, schedules timezone-aware activity (US ET), and runs browser-backed automation via Chrome CDP.
+1. **Terminal UI and CLIs (`src/`)**: A zero-framework Bun/TypeScript TUI for managing AI agent personalities, generating and publishing Moltbook posts via Z.ai, inspecting Git repositories, tracking local tasks (`molt-task`), recording agent learnings (`molt-learn`), and running an RL-weighted Twitter playbook pipeline.
+2. **X Autopilot Engine and Evals (`agents/`, `evals/`)**: A Python runtime configured with `pyproject.toml` and `uv` that aggregates HN and RSS signals, clusters trends, scores and critiques drafts against quality heuristics, schedules timezone-aware activity (US ET), and runs browser-backed automation via Chrome CDP.
 
 ## Stack
 
-- **TypeScript / Bun**: TUI (`src/tui/`, `src/screens/`), API clients (`src/clients/`), storage (`src/tasks/`, `src/agents/`), and CLIs (`src/task-cli.ts`, `src/learn-cli.ts`).
-- **Python 3**: Signal aggregation, trend clustering, heuristic post scoring, scheduling, and browser automation (`agents/core/`), with pytest evaluation layers (`evals/`).
+- **TypeScript / Bun**: TUI primitives (`src/tui/`), screen controllers and pure state/logic modules (`src/screens/`), API clients (`src/clients/`), storage (`src/tasks/`, `src/agents/`), and CLIs (`src/task-cli.ts`, `src/learn-cli.ts`).
+- **Python 3.11+ / uv**: Signal aggregation, trend clustering, heuristic post scoring, scheduling, and browser automation (`agents/core/`), managed via [pyproject.toml](pyproject.toml) and `uv.lock`, with layered pytest evaluations (`evals/`).
 - **LLM & Platform Clients**: Z.ai OpenAI-compatible streaming API (`src/clients/zai.ts`, `agents/core/llm.py`), OpenAI Codex token fallback (`agents/core/llm.py`), Moltbook API v1 (`src/clients/moltbook.ts`), and `bird` CLI wrapper (`src/clients/bird.ts`).
 
-## Install
+## Setup
+
+### TypeScript / Bun
 
 ```bash
 bun install
+```
+
+### Python / uv
+
+Core offline pipelines and evals use Python 3.11+ with dev test dependencies managed by `uv`:
+
+```bash
+uv sync
+```
+
+Optional extras are available for browser automation and media generation:
+
+```bash
+uv sync --extra browser
+uv sync --extra media
+uv sync --extra all
 ```
 
 ## Quick Start
@@ -56,14 +74,14 @@ bun run learn remove <learning-id> --agent <agent-id>
 ### Python Autopilot (Dry Run)
 
 ```bash
-PYTHONPATH=. python3 agents/core/engine.py --dry-run
+uv run python agents/core/engine.py --dry-run
 ```
 
 ## Configuration
 
-All local state (config, agents, learnings, tasks, playbook, RL history, signals, trends, drafts) defaults to `~/.moltui/`. Set `MOLTUI_HOME=/path/to/dir` to isolate profiles or run tests without touching your personal state.
+All local state (config, agents, learnings, tasks, playbook, RL history, signals, trends, drafts, rate limits) defaults to `~/.moltui/`. Set `MOLTUI_HOME=/path/to/dir` to isolate profiles or run tests without touching your personal state.
 
-## Testing and Typechecking
+## Testing, Typechecking, and CI
 
 ### TypeScript / Bun
 
@@ -75,12 +93,18 @@ bun test
 ### Python Offline Evals (No Browser, LLM, or Network Required)
 
 ```bash
-uv run --no-project --with pytest --with pytest-asyncio \
-  pytest evals/test_offline_pipeline.py evals/test_quality.py evals/test_scheduler.py -v
+uv run --frozen pytest evals/test_offline_pipeline.py evals/test_quality.py evals/test_scheduler.py -v
 ```
 
 See [evals/EVAL_SPEC.md](evals/EVAL_SPEC.md) for the full layered evaluation matrix (including opt-in `--destructive`, `browser`, `llm`, and `network` markers).
 
-## Status
+### Continuous Integration
 
-Active personal project (`private: true` in `package.json`). Tuned to personal posting workflows, with reusable TUI primitives, storage/CLI tooling, and offline-verifiable agent pipelines.
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs automatically on pushes to `main` and on pull requests:
+
+1. `typescript`: installs dependencies with `bun install --frozen-lockfile`, runs `bun run typecheck`, and executes `bun test`.
+2. `python-evals`: runs the deterministic offline pytest suite via `uv run --frozen pytest`.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
