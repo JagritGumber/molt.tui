@@ -4,8 +4,9 @@
 // Full API docs: https://www.moltbook.com/skill.md
 
 const MOLTBOOK_BASE = "https://www.moltbook.com/api/v1";
+const DEFAULT_TIMEOUT_MS = 30000;
 
-function sanitizeError(text: string): string {
+export function sanitizeError(text: string): string {
   return text.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200);
 }
 
@@ -44,40 +45,69 @@ export interface MoltbookVerification {
 
 // ── Registration (no auth required) ──
 
-export async function registerOnMoltbook(name: string, description?: string): Promise<MoltbookRegisterResponse> {
-  const res = await fetch(`${MOLTBOOK_BASE}/agents/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, description }),
-  });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Register failed ${res.status}: ${sanitizeError(errText)}`);
+export async function registerOnMoltbook(
+  name: string,
+  description?: string,
+  timeoutMs = DEFAULT_TIMEOUT_MS
+): Promise<MoltbookRegisterResponse> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${MOLTBOOK_BASE}/agents/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, description }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Register failed ${res.status}: ${sanitizeError(errText)}`);
+    }
+    return res.json() as Promise<MoltbookRegisterResponse>;
+  } finally {
+    clearTimeout(timeout);
   }
-  return res.json() as Promise<MoltbookRegisterResponse>;
 }
 
 // ── Authenticated client ──
 
 export class MoltbookClient {
-  constructor(private apiKey: string) {}
+  constructor(
+    private apiKey: string,
+    private timeoutMs: number = DEFAULT_TIMEOUT_MS
+  ) {}
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await fetch(`${MOLTBOOK_BASE}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const res = await fetch(`${MOLTBOOK_BASE}${path}`, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Moltbook ${res.status}: ${sanitizeError(errText)}`);
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Moltbook ${res.status}: ${sanitizeError(errText)}`);
+      }
+
+      if (res.status === 204) {
+        return undefined as T;
+      }
+
+      const raw = await res.text();
+      if (!raw.trim()) {
+        return {} as T;
+      }
+      return JSON.parse(raw) as T;
+    } finally {
+      clearTimeout(timeout);
     }
-
-    return res.json() as Promise<T>;
   }
 
   // ── Agent ──

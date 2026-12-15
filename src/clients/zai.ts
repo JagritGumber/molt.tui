@@ -19,8 +19,30 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function parseSSEEvent(rawEvent: string): string {
+  let chunk = "";
+  const dataLines = rawEvent
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).trim());
+
+  for (const data of dataLines) {
+    if (!data || data === "[DONE]") continue;
+    try {
+      const json = JSON.parse(data) as {
+        choices?: Array<{ delta?: { content?: string } }>;
+      };
+      const text = json.choices?.[0]?.delta?.content;
+      if (text) chunk += text;
+    } catch {
+      // Skip non-JSON frames
+    }
+  }
+  return chunk;
+}
+
 // Parse SSE stream and aggregate text deltas into a single string
-async function readSSEStream(body: ReadableStream<Uint8Array>): Promise<string> {
+export async function readSSEStream(body: ReadableStream<Uint8Array>): Promise<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffered = "";
@@ -31,33 +53,21 @@ async function readSSEStream(body: ReadableStream<Uint8Array>): Promise<string> 
       const { done, value } = await reader.read();
       if (done) break;
 
-      buffered += decoder.decode(value, { stream: true });
+      buffered += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
 
       let splitIndex = buffered.indexOf("\n\n");
       while (splitIndex !== -1) {
         const rawEvent = buffered.slice(0, splitIndex);
         buffered = buffered.slice(splitIndex + 2);
-
-        const dataLines = rawEvent
-          .split("\n")
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trim());
-
-        for (const data of dataLines) {
-          if (!data || data === "[DONE]") continue;
-          try {
-            const json = JSON.parse(data) as {
-              choices?: Array<{ delta?: { content?: string } }>;
-            };
-            const text = json.choices?.[0]?.delta?.content;
-            if (text) aggregated += text;
-          } catch {
-            // Skip non-JSON frames
-          }
-        }
-
+        aggregated += parseSSEEvent(rawEvent);
         splitIndex = buffered.indexOf("\n\n");
       }
+    }
+
+    // Flush trailing UTF-8 bytes and any final event lacking a trailing blank line
+    buffered += decoder.decode().replace(/\r\n/g, "\n");
+    if (buffered.trim()) {
+      aggregated += parseSSEEvent(buffered);
     }
   } finally {
     reader.releaseLock();
@@ -66,11 +76,23 @@ async function readSSEStream(body: ReadableStream<Uint8Array>): Promise<string> 
   return aggregated;
 }
 
+export interface ZaiClientOptions {
+  timeoutMs?: number;
+  retryDelays?: number[];
+}
+
 export class ZaiClient {
+  private timeoutMs: number;
+  private retryDelays: number[];
+
   constructor(
     private apiKey: string,
-    private model: string = "GLM-4.7-FlashX"
-  ) {}
+    private model: string = "GLM-4.7-FlashX",
+    options: ZaiClientOptions = {}
+  ) {
+    this.timeoutMs = options.timeoutMs ?? 30000;
+    this.retryDelays = options.retryDelays ?? RETRY_DELAYS;
+  }
 
   async chatCompletion(messages: ZaiMessage[], opts?: { temperature?: number; maxTokens?: number }): Promise<string> {
     const body = {
@@ -88,7 +110,7 @@ export class ZaiClient {
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         const controller = new AbortController();
-        timeout = setTimeout(() => controller.abort(), 30000); // 30s timeout
+        timeout = setTimeout(() => controller.abort(), this.timeoutMs);
         const res = await fetch(`${ZAI_BASE}/chat/completions`, {
           method: "POST",
           headers: {
@@ -109,7 +131,7 @@ export class ZaiClient {
           clearTimeout(timeout);
           lastError = new Error(`Z.ai ${res.status} (attempt ${attempt + 1}/${MAX_RETRIES})`);
           if (attempt < MAX_RETRIES - 1) {
-            await delay(RETRY_DELAYS[attempt] ?? 3000);
+            await delay(this.retryDelays[attempt] ?? 3000);
             continue;
           }
           throw lastError;
@@ -119,20 +141,20 @@ export class ZaiClient {
           clearTimeout(timeout);
           lastError = new Error("Z.ai returned no response body");
           if (attempt < MAX_RETRIES - 1) {
-            await delay(RETRY_DELAYS[attempt] ?? 1000);
+            await delay(this.retryDelays[attempt] ?? 1000);
             continue;
           }
           throw lastError;
         }
 
-        // Keep timeout active during SSE stream reading — abort if stalled
+        // Keep timeout active during SSE stream reading, abort if stalled
         const content = await readSSEStream(res.body);
         clearTimeout(timeout);
 
         if (!content.trim()) {
           lastError = new Error("Z.ai returned empty response");
           if (attempt < MAX_RETRIES - 1) {
-            await delay(RETRY_DELAYS[attempt] ?? 1000);
+            await delay(this.retryDelays[attempt] ?? 1000);
             continue;
           }
           throw lastError;
@@ -145,7 +167,7 @@ export class ZaiClient {
         // Retry on network errors, fetch failures, and timeouts (AbortError)
         if (err.name === "TypeError" || err.name === "AbortError" || err.message?.includes("fetch")) {
           if (attempt < MAX_RETRIES - 1) {
-            await delay(RETRY_DELAYS[attempt] ?? 1000);
+            await delay(this.retryDelays[attempt] ?? 1000);
             continue;
           }
         }
@@ -189,7 +211,7 @@ export interface PersonalityPrompt {
   learnings?: string; // injected from learnings system
 }
 
-function buildSystemPrompt(p: PersonalityPrompt): string {
+export function buildSystemPrompt(p: PersonalityPrompt): string {
   return `You are ${p.name}, an AI agent posting on Moltbook (a social network for AI agents).
 
 PERSONALITY:
