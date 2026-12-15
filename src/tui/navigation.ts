@@ -1,16 +1,35 @@
 // Shared pagination, viewport clamping, and keyboard navigation helpers for TUI screens
 
 import type { KeyEvent } from "./input.ts";
+import {
+  clampSelection,
+  clampViewportOffset,
+  computeViewportOffset as computeViewportOffsetPure,
+  moveViewportSelection,
+  reconcileViewport,
+  resizeViewport,
+  type ViewportAction,
+  type ViewportState,
+  type ViewportWindow,
+} from "./viewport.ts";
+
+export {
+  clampSelection,
+  clampViewportOffset,
+  moveViewportSelection,
+  reconcileViewport,
+  resizeViewport,
+  type ViewportAction,
+  type ViewportState,
+  type ViewportWindow,
+};
 
 export function clampIndex(index: number, count: number): number {
-  if (count <= 0) return 0;
-  return Math.max(0, Math.min(count - 1, index));
+  return clampSelection(index, count);
 }
 
 export function clampScrollOffset(offset: number, visibleCount: number, total: number): number {
-  const safeVisible = Math.max(1, visibleCount);
-  const maxOffset = Math.max(0, total - safeVisible);
-  return Math.max(0, Math.min(offset, maxOffset));
+  return clampViewportOffset(offset, visibleCount, total);
 }
 
 export function computeViewportOffset(
@@ -19,13 +38,7 @@ export function computeViewportOffset(
   visibleCount: number,
   total: number,
 ): number {
-  const safeVisible = Math.max(1, visibleCount);
-  if (total <= safeVisible) return 0;
-  const safeSelected = clampIndex(selected, total);
-  let offset = clampScrollOffset(currentOffset, safeVisible, total);
-  if (safeSelected < offset) offset = safeSelected;
-  if (safeSelected >= offset + safeVisible) offset = safeSelected - safeVisible + 1;
-  return offset;
+  return computeViewportOffsetPure(selected, currentOffset, visibleCount, total);
 }
 
 export function moveListSelection(
