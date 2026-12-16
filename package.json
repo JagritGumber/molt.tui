@@ -14,6 +14,7 @@
     "inspect": "bun run src/inspect-cli.ts",
     "stats": "bun run src/stats-cli.ts",
     "bundle": "bun run src/bundle-cli.ts",
+    "digest": "bun run src/digest-cli.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit",
     "lint": "bun run scripts/ts-check.ts"
@@ -25,7 +26,8 @@
     "molt-doctor": "src/doctor-cli.ts",
     "molt-inspect": "src/inspect-cli.ts",
     "molt-stats": "src/stats-cli.ts",
-    "molt-bundle": "src/bundle-cli.ts"
+    "molt-bundle": "src/bundle-cli.ts",
+    "molt-digest": "src/digest-cli.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"

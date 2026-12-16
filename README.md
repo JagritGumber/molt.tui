@@ -6,13 +6,13 @@ Personal AI agent workspace and social automation toolkit built with Bun, TypeSc
 
 `molt.tui` combines two parts in one repository:
 
-1. **Terminal UI and CLIs (`src/`)**: A zero-framework Bun/TypeScript TUI for managing AI agent personalities, generating and publishing Moltbook posts via Z.ai, inspecting Git repositories, tracking and scheduling local tasks (`molt-task`), recording and retrieving indexed agent learnings (`molt-learn`), running offline workspace diagnostics and store compaction (`molt-doctor`), inspecting/exporting session transcripts and playbook snapshots (`molt-inspect`), summarizing workspace throughput and RL metrics offline (`molt-stats`), exporting and verifying SHA-256 snapshot bundles (`molt-bundle`), searching session transcripts with highlighted snippets, planning deterministic per-platform posting cadences, linting draft quality and voice offline, validating prompt templates, enforcing deterministic action-policy guardrails and prompt token budgets, and managing an RL-weighted Twitter playbook pipeline.
-2. **X Autopilot Engine and Evals (`agents/`, `evals/`)**: A Python runtime configured with `pyproject.toml` and `uv` that aggregates HN and RSS signals, clusters trends, scores and critiques drafts against quality heuristics and an offline voice linter, validates prompt templates, indexes and retrieves memory notes with recency decay, searches recorded session transcripts with highlighted snippets, enforces deterministic action-policy guardrails, per-platform posting cadence schedules, and prompt token budgets, replays recorded transcripts through an offline benchmark runner, schedules timezone-aware activity (US ET), records redacted deterministic session transcripts, manages versioned playbook snapshots, runs rolling-window RL reward normalization with seeded UCB1/epsilon-greedy arm selection, and executes browser-backed automation via Chrome CDP.
+1. **Terminal UI and CLIs (`src/`)**: A zero-framework Bun/TypeScript TUI for managing AI agent personalities, generating and publishing Moltbook posts via Z.ai, inspecting Git repositories, tracking and scheduling local tasks (`molt-task`), recording and retrieving indexed agent learnings (`molt-learn`), running offline workspace diagnostics and store compaction (`molt-doctor`), inspecting/exporting session transcripts and playbook snapshots (`molt-inspect`), summarizing workspace throughput and RL metrics offline (`molt-stats`), generating deterministic daily digests (`molt-digest`), exporting and verifying SHA-256 snapshot bundles (`molt-bundle`), searching session transcripts with highlighted snippets, planning deterministic per-platform posting cadences, splitting bounded threads with URL weighting, linting draft quality and voice offline, managing draft approval queues, validating prompt templates, enforcing deterministic action-policy guardrails and prompt token budgets, and managing an RL-weighted Twitter playbook pipeline.
+2. **X Autopilot Engine and Evals (`agents/`, `evals/`)**: A Python runtime configured with `pyproject.toml` and `uv` that aggregates HN and RSS signals, clusters trends, scores and critiques drafts against quality heuristics and an offline voice linter, splits bounded threads with URL weighting, analyzes topic-cluster and hook-style engagement metrics, manages draft approval-queue transitions, validates prompt templates, indexes and retrieves memory notes with recency decay, searches recorded session transcripts with highlighted snippets, enforces deterministic action-policy guardrails, per-platform posting cadence schedules, and prompt token budgets, replays recorded transcripts through an offline benchmark runner, schedules timezone-aware activity (US ET), records redacted deterministic session transcripts, manages versioned playbook snapshots, runs rolling-window RL reward normalization with seeded UCB1/epsilon-greedy arm selection, and executes browser-backed automation via Chrome CDP.
 
 ## Stack
 
-- **TypeScript / Bun**: TUI primitives and pure layout/viewport/filter/command-palette models (`src/tui/`), screen controllers and pure state/logic modules (`src/screens/`), resilient API clients (`src/clients/`), dependency-aware task scheduling, indexed memory retrieval, transcript search, posting cadence scheduling, draft linting, and versioned storage (`src/tasks/`, `src/agents/`), offline diagnostics, prompt templates, stats, snapshot bundling, and inspect/export utilities (`src/utils/`), and CLIs (`src/task-cli.ts`, `src/learn-cli.ts`, `src/doctor-cli.ts`, `src/inspect-cli.ts`, `src/stats-cli.ts`, `src/bundle-cli.ts`).
-- **Python 3.11+ / uv**: Signal aggregation, trend clustering, heuristic post scoring, offline draft voice linting (`agents/core/draft_linter.py`), prompt templates (`agents/core/prompt_templates.py`), indexed memory retrieval (`agents/core/memory_store.py`), session transcript search (`agents/core/transcript_search.py`), per-platform posting cadence scheduling (`agents/core/posting_scheduler.py`), offline replay benchmarks (`agents/core/replay_benchmark.py`), scheduling, redacted session transcript recording, versioned playbook storage, rolling-window RL reward normalization (`agents/core/twitter_rl.py`), offline inspect/export CLI (`agents/core/cli.py`), and browser automation (`agents/core/`), managed via [pyproject.toml](pyproject.toml) and `uv.lock`, with layered pytest evaluations (`evals/`).
+- **TypeScript / Bun**: TUI primitives and pure layout/split-pane/viewport/filter/command-palette models (`src/tui/`), screen controllers and pure state/logic modules (`src/screens/`), resilient API clients (`src/clients/`), dependency-aware task scheduling, indexed memory retrieval, transcript search, posting cadence scheduling, thread formatting, draft linting, approval-queue state machine, and versioned storage (`src/tasks/`, `src/agents/`), offline diagnostics, prompt templates, stats, daily digest, snapshot bundling, and inspect/export utilities (`src/utils/`), and CLIs (`src/task-cli.ts`, `src/learn-cli.ts`, `src/doctor-cli.ts`, `src/inspect-cli.ts`, `src/stats-cli.ts`, `src/bundle-cli.ts`, `src/digest-cli.ts`).
+- **Python 3.11+ / uv**: Signal aggregation, trend clustering, heuristic post scoring, thread splitting (`agents/core/thread_formatter.py`), topic-cluster and hook-style engagement analytics (`agents/core/topic_analytics.py`), draft approval-queue state machine (`agents/core/approval_queue.py`), offline draft voice linting (`agents/core/draft_linter.py`), prompt templates (`agents/core/prompt_templates.py`), indexed memory retrieval (`agents/core/memory_store.py`), session transcript search (`agents/core/transcript_search.py`), per-platform posting cadence scheduling (`agents/core/posting_scheduler.py`), offline replay benchmarks (`agents/core/replay_benchmark.py`), scheduling, redacted session transcript recording, versioned playbook storage, rolling-window RL reward normalization (`agents/core/twitter_rl.py`), offline inspect/export CLI (`agents/core/cli.py`), and browser automation (`agents/core/`), managed via [pyproject.toml](pyproject.toml) and `uv.lock`, with layered pytest evaluations (`evals/`).
 - **LLM & Platform Clients**: Z.ai OpenAI-compatible streaming API (`src/clients/zai.ts`, `agents/core/llm.py`), OpenAI Codex token fallback (`agents/core/llm.py`), Moltbook API v1 (`src/clients/moltbook.ts`), shared client resilience guards (`src/clients/resilience.ts`), and `bird` CLI wrapper (`src/clients/bird.ts`).
 
 ## Setup
@@ -129,6 +129,20 @@ bun run stats --now 2026-12-16T12:00:00.000Z --json
 - `--format <text|markdown|json>` selects output formatting (`--json` is shorthand for `--format json`).
 - `--now <iso>` fixes the reference UTC timestamp for reproducible completion-window and overdue calculations.
 
+### Offline Daily Digest CLI
+
+Summarize local tasks, draft approval-queue state, redacted session transcripts, and RL topic metrics over a UTC date or lookback window into deterministic Markdown or JSON (`src/utils/digest.ts`, `src/digest-cli.ts`, zero network calls):
+
+```bash
+bun run digest
+bun run digest --date 2026-12-16 --days 1 --format markdown
+bun run digest --home /path/to/moltui-home --agent roboki --json
+bun run digest --date 2026-12-16 --out ./daily-digest.md --now 2026-12-16T12:00:00.000Z
+```
+
+- Redacts secrets in recent transcript error summaries automatically before rendering.
+- Reports task readiness and scheduled highlights, approval-queue counts and items expiring within 24 hours, active session error rates, and top-performing vs saturated RL topics.
+
 ### Offline Snapshot Bundle Export and Verification CLI
 
 Bundle local tasks, agent learnings, playbooks (including versioned snapshots), and redacted session transcripts into a portable directory or single-file JSON archive with canonical SHA-256 manifest checksums (`src/utils/bundle.ts`, `src/bundle-cli.ts`, zero network calls):
@@ -183,6 +197,28 @@ Both TypeScript (`src/agents/draft-linter.ts`) and Python (`agents/core/draft_li
 
 - **Voice and syntax checks**: `lintDraft()` / `lint_draft()` and `lintDraftBatch()` / `lint_draft_batch()` detect em-dashes (`U+2014` and `---`, plus optional en-dash checks), unexpanded template placeholders (`{{var}}`, `${VAR}`, `<PLACEHOLDER>`, `[INSERT ...]`, `%VAR%`) while preserving escaped `\{{` braces, platform character-limit overflows (with Unicode code-point counting and optional X 23-char URL weighting), hype filler clichés, and near-duplicate recent posts via token Jaccard similarity (`computeTokenJaccard()` / `compute_token_jaccard()`).
 - **Structured reporting**: Returns `ok`, a `0-100` quality score, error/warning counts, nearest-duplicate metadata, and a readable text summary via `formatDraftLintReport()` / `format_draft_lint_report()`.
+
+### Deterministic Thread Splitter and Post Formatter (TypeScript and Python)
+
+Both TypeScript (`src/agents/thread-formatter.ts`) and Python (`agents/core/thread_formatter.py`) split long drafts into bounded X, Moltbook, Bluesky, or LinkedIn threads with exact cross-runtime parity:
+
+- **Weighted length and URL preservation**: `measureWeightedLength()` / `measure_weighted_length()` and `extractUrls()` / `extract_urls()` count Unicode code points and apply X 23-character weighting for `http://` and `https://` links (stripping trailing sentence punctuation while keeping balanced parentheses inside URLs intact).
+- **Boundary-aware splitting and numbering**: `splitIntoThread()` / `split_into_thread()` respects manual breaks (`---` / `///`), paragraph boundaries, sentence boundaries (preserving abbreviations and URLs), word boundaries, and code-point hard-split fallbacks. Optional `prefix` or `suffix` numbering (`1/N`, `(1/N)`, `[1/N]`) uses fixed-point convergence across digit boundaries so every post stays strictly within `maxChars`.
+- **Single-post formatting and validation**: `formatSinglePost()` / `format_single_post()`, `validateThread()` / `validate_thread()`, and `formatThreadPreview()` / `format_thread_preview()` handle bounded truncation, validation, and readable previews.
+
+### Topic-Cluster and Hook-Style Engagement Analyzer (Python)
+
+`agents/core/topic_analytics.py` clusters measured posts offline by topic keyword taxonomy and opening hook pattern (`contrarian`, `number_list`, `how_to`, `question`, `story_build`, `stat_benchmark`, `callout`, `statement`):
+
+- **Robust deterministic statistics**: `compute_median()`, `compute_p75()`, `compute_trimmed_mean()`, and `compute_engagement_stats()` quantify topic and hook performance without letting single viral outliers skew rankings.
+- **Top-performing vs saturated detection**: `analyze_topic_engagement()` combines post share, recent-window share, chronological half-over-half momentum, and benchmark comparisons to classify topics as `top_performing`, `saturated`, `emerging`, `underperforming`, or `steady`, alongside top topic+hook combinations and `format_topic_analytics_markdown()` reports. Compatible with `$MOLTUI_HOME/twitter-rl.json` via `load_posts_from_rl_state()`.
+
+### Deterministic Draft Approval-Queue State Machine (TypeScript and Python)
+
+Both TypeScript (`src/agents/approval-queue.ts`) and Python (`agents/core/approval_queue.py`) share a canonical JSON schema (`$MOLTUI_HOME/approval-queue.json`) and strict state-transition machine:
+
+- **Enforced transitions and audit trail**: Manages `pending`, `approved`, `revised`, `rejected`, and `expired` states via `createApprovalDraft()` / `create_approval_draft()` and `transitionApprovalDraft()` / `transition_approval_draft()`, blocking invalid transitions, non-monotonic timestamps, post-TTL approvals, and empty revisions while recording sequential audit entries with UTC timestamps and SHA-256 content hashes.
+- **TTL expiry and deterministic filtering**: `expireStaleDrafts()` / `expire_stale_drafts()` sweeps elapsed drafts to terminal `expired` state; `filterApprovalQueue()` / `filter_approval_queue()` and `summarizeApprovalQueue()` / `summarize_approval_queue()` filter by status, agent, platform, priority, tags, search text, date range, and expiring-soon window with stable sorting and atomic disk persistence.
 
 ### Task-Queue Priority Scheduling and Dependency Validation
 
@@ -250,10 +286,11 @@ Both TypeScript (`src/agents/memory-index.ts`, re-exported by `src/agents/learni
 - **Seeded UCB1 and epsilon-greedy arm selection**: `compute_ucb1_score()`, `select_arm_ucb1()`, `select_arm_epsilon_greedy()`, `build_arm_stats_from_samples()`, and `TwitterRLEngine.select_pattern_arm()` explore unpulled arms first, balance exploration/exploitation using local seeded `random.Random` instances (without mutating global RNG state), and break ties deterministically.
 - **Safe weight updates**: `TwitterRLEngine.update_pattern_weights()` captures an automatic pre-update `PlaybookStore` snapshot before persisting bounded `[1.0, 10.0]` pattern weight updates.
 
-### TUI Viewport, Keymap-Help, Toast Queue, Status Telemetry, Filter-Bar, and Command Palette
+### TUI Split-Pane Layout, Viewport, Keymap-Help, Toast Queue, Status Telemetry, Filter-Bar, and Command Palette
 
 Pure, zero-I/O layout and state models in `src/tui/` keep terminal rendering predictable and testable:
 
+- `src/tui/layout-engine.ts` (`computeSplitPaneLayout()`, `createFocusRing()`, `focusNext()`, `focusPrev()`, `focusPane()`, `reconcileFocusRing()`, `applyFocusToLayout()`, `validateLayoutGeometry()`, `hitTestLayout()`, `formatPaneTitle()`) computes non-overlapping responsive pane rectangles (`header`, `sidebar`, `main`, `detail`, `footer`) across terminal breakpoints (`compact`, `narrow`, `medium`, `wide`), auto-collapses the sidebar on narrow screens, places detail panes on the side or bottom depending on space, and maintains deterministic focus-ring cycling and resize reconciliation.
 - `src/tui/viewport.ts` (`clampSelection()`, `clampViewportOffset()`, `reconcileViewport()`, `resizeViewport()`, `moveViewportSelection()`) keeps selection and scroll windows valid across empty lists, single-item lists, overflowing lists, and narrow/short terminal resizes.
 - `src/tui/keymap-help.ts` (`computeKeymapHelpLayout()`) switches deterministically between two-column, single-column, and hidden modes on narrow terminals while tracking clipped overflow rows cleanly.
 - `src/tui/toast-queue.ts` (`enqueueToast()`, `pruneExpiredToasts()`, `getVisibleToasts()`, `formatToastLine()`) manages deterministic TTL expiry, active-toast deduplication with repeat counts and TTL refresh, and priority-preserving max-stack bounds.
@@ -307,7 +344,7 @@ By default, `pytest` runs the full deterministic offline suite (excluding live `
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs automatically on pushes to `main` and on pull requests:
 
-1. `typescript`: installs dependencies with `bun install --frozen-lockfile`, runs `bun run typecheck`, runs `bun run lint`, executes `bun test`, and runs offline CLI smoke checks (`molt-doctor`, `molt-stats`, and a `molt-bundle` export+verify round-trip in a temporary workspace).
+1. `typescript`: installs dependencies with `bun install --frozen-lockfile`, runs `bun run typecheck`, runs `bun run lint`, executes `bun test`, and runs offline CLI smoke checks (`molt-doctor`, `molt-stats`, `molt-digest` in JSON and Markdown modes, and a `molt-bundle` export+verify round-trip in a temporary workspace).
 2. `python-evals`: checks lint and formatting with `uv run --frozen ruff check .` and `uv run --frozen ruff format --check .`, then runs the deterministic offline pytest suite via `uv run --frozen pytest`.
 
 ## License
