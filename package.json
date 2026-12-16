@@ -18,6 +18,7 @@
     "check": "bun run src/check-cli.ts",
     "audit": "bun run src/audit-cli.ts",
     "plan": "bun run src/plan-cli.ts",
+    "dlq": "bun run src/dlq-cli.ts",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit",
     "lint": "bun run scripts/ts-check.ts"
@@ -33,7 +34,8 @@
     "molt-digest": "src/digest-cli.ts",
     "molt-check": "src/check-cli.ts",
     "molt-audit": "src/audit-cli.ts",
-    "molt-plan": "src/plan-cli.ts"
+    "molt-plan": "src/plan-cli.ts",
+    "molt-dlq": "src/dlq-cli.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
