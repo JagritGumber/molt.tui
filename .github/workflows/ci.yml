@@ -34,14 +34,17 @@ jobs:
       - name: Run Bun tests
         run: bun test
 
-      - name: Offline CLI smoke checks (doctor, stats, digest, bundle export + verify)
+      - name: Offline CLI smoke checks (doctor, stats, digest, check, bundle export + verify)
         run: |
           TMP_HOME="$(mktemp -d)"
           trap 'rm -rf "$TMP_HOME"' EXIT
+          printf '%s\n' "Shipped deterministic offline draft preflight checks and cost ledger accounting." > "$TMP_HOME/draft.md"
           bun run doctor --home "$TMP_HOME/home" --json > /dev/null
           bun run stats --home "$TMP_HOME/home" --json > /dev/null
           bun run digest --home "$TMP_HOME/home" --json > /dev/null
           bun run digest --home "$TMP_HOME/home" --format markdown > /dev/null
+          bun run check "$TMP_HOME/draft.md" --platform x --max-tokens 60 --model glm-4.7-flashx --strict --json > /dev/null
+          bun run check "$TMP_HOME/draft.md" --platform x > /dev/null
           bun run bundle export --home "$TMP_HOME/home" --out "$TMP_HOME/snapshot.json" --json > /dev/null
           bun run bundle verify "$TMP_HOME/snapshot.json" --json > /dev/null
 
