@@ -34,7 +34,7 @@ jobs:
       - name: Run Bun tests
         run: bun test
 
-      - name: Offline CLI smoke checks (doctor, stats, digest, check, bundle export + verify)
+      - name: Offline CLI smoke checks (doctor, stats, digest, check, audit, bundle export + verify)
         run: |
           TMP_HOME="$(mktemp -d)"
           trap 'rm -rf "$TMP_HOME"' EXIT
@@ -47,6 +47,9 @@ jobs:
           bun run check "$TMP_HOME/draft.md" --platform x > /dev/null
           bun run bundle export --home "$TMP_HOME/home" --out "$TMP_HOME/snapshot.json" --json > /dev/null
           bun run bundle verify "$TMP_HOME/snapshot.json" --json > /dev/null
+          bun run audit --home "$TMP_HOME/home" --bundle "$TMP_HOME/snapshot.json" --json > /dev/null
+          bun run audit --bundle "$TMP_HOME/snapshot.json" --strict --json > /dev/null
+          bun run audit --bundle "$TMP_HOME/snapshot.json" > /dev/null
 
   python-evals:
     name: Python Lint + Offline Evals (ruff + pytest)
